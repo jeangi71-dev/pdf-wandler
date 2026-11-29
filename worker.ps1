@@ -54,6 +54,7 @@ function Convert-Excel($job) {
   $x = Get-Excel
   $wb = $x.Workbooks.Open($job.input, 0, $true, $m, '', $m, $true, $m, $m, $m, $m, $m, $false, $true)
   try {
+    $q = 0; if ($job.small) { $q = 1 }
     $sheets = $wb.Worksheets.Count
     if ($job.fitWidth) {
       foreach ($ws in $wb.Worksheets) {
@@ -61,9 +62,9 @@ function Convert-Excel($job) {
       }
     }
     if ($job.activeOnly) {
-      $wb.ActiveSheet.ExportAsFixedFormat(0, $job.output, 0, $true, $false, $m, $m, $false)
+      $wb.ActiveSheet.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
     } else {
-      $wb.ExportAsFixedFormat(0, $job.output, 0, $true, $false, $m, $m, $false)
+      $wb.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
     }
   } finally { try { $wb.Close($false) } catch {} }
   return @{ sheets = $sheets }
@@ -71,9 +72,10 @@ function Convert-Excel($job) {
 
 function Convert-Word($job) {
   $w = Get-Word
+  $q = 0; if ($job.small) { $q = 1 }
   $doc = $w.Documents.Open($job.input, $false, $true, $false, 'x')
   try {
-    $doc.ExportAsFixedFormat($job.output, 17, $false, 0, 0, 1, 1, 0, $true, $true, 1, $true, $true, $false)
+    $doc.ExportAsFixedFormat($job.output, 17, $false, $q, 0, 1, 1, 0, $true, $true, 1, $true, $true, $false)
   } finally { try { $doc.Close(0) } catch {} }
   return @{}
 }

@@ -1,7 +1,7 @@
 {
   "name": "pdf-wandler",
   "productName": "Nicole wandelt um",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Wandelt Excel, Word, PowerPoint, Bilder und Texte originalgetreu in PDF um.",
   "author": "Nicole wandelt um",
   "main": "main.js",
@@ -11,8 +11,8 @@
     "dist": "electron-builder --win nsis"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "electron-updater": "^6.8.11",
-    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
@@ -22,7 +22,9 @@
   "build": {
     "appId": "ch.pdfwandler.app",
     "productName": "Nicole wandelt um",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "main.js",
       "preload.js",
@@ -33,9 +35,20 @@
       "!node_modules/pdfjs-dist/image_decoders/**",
       "!**/*.map"
     ],
-    "extraResources": ["worker.ps1"],
-    "publish": [{ "provider": "github", "owner": "jeangi71-dev", "repo": "pdf-wandler" }],
-    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "extraResources": [
+      "worker.ps1"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jeangi71-dev",
+        "repo": "pdf-wandler"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": false,
@@ -44,7 +57,9 @@
       "uninstallerSidebar": "build/sidebar.bmp",
       "runAfterFinish": true,
       "perMachine": false,
-      "installerLanguages": ["de_DE"],
+      "installerLanguages": [
+        "de_DE"
+      ],
       "language": "1031",
       "shortcutName": "Nicole wandelt um",
       "createDesktopShortcut": true,

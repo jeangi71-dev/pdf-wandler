@@ -55,6 +55,19 @@ Var pid
 !macroend
 
 !macro customInstall
+  !insertmacro nicoleMenu ".xlsx"
+  !insertmacro nicoleMenu ".xls"
+  !insertmacro nicoleMenu ".xlsm"
+  !insertmacro nicoleMenu ".csv"
+  !insertmacro nicoleMenu ".docx"
+  !insertmacro nicoleMenu ".doc"
+  !insertmacro nicoleMenu ".rtf"
+  !insertmacro nicoleMenu ".pptx"
+  !insertmacro nicoleMenu ".ppt"
+  !insertmacro nicoleMenu ".jpg"
+  !insertmacro nicoleMenu ".jpeg"
+  !insertmacro nicoleMenu ".png"
+  !insertmacro nicoleMenu ".txt"
   ${IfNot} ${Silent}
     SetDetailsPrint both
     DetailPrint "Das Symbol kommt auf den Desktop …"
@@ -80,4 +93,29 @@ Var pid
   !define MUI_FINISHPAGE_RUN_TEXT "«Nicole wandelt um» jetzt starten"
   !define MUI_FINISHPAGE_BUTTON "Juhu, fertig"
   !insertmacro MUI_PAGE_FINISH
+!macroend
+
+; Rechtsklick im Explorer: «In PDF umwandeln (Nicole wandelt um)»
+!macro nicoleMenu EXT
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\NicoleWandeltUm" "" "In PDF umwandeln (Nicole wandelt um)"
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\NicoleWandeltUm" "Icon" "$appExe"
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\NicoleWandeltUm\command" "" '"$appExe" --umwandeln "%1"'
+!macroend
+!macro nicoleMenuOff EXT
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\${EXT}\shell\NicoleWandeltUm"
+!macroend
+!macro customUnInstall
+  !insertmacro nicoleMenuOff ".xlsx"
+  !insertmacro nicoleMenuOff ".xls"
+  !insertmacro nicoleMenuOff ".xlsm"
+  !insertmacro nicoleMenuOff ".csv"
+  !insertmacro nicoleMenuOff ".docx"
+  !insertmacro nicoleMenuOff ".doc"
+  !insertmacro nicoleMenuOff ".rtf"
+  !insertmacro nicoleMenuOff ".pptx"
+  !insertmacro nicoleMenuOff ".ppt"
+  !insertmacro nicoleMenuOff ".jpg"
+  !insertmacro nicoleMenuOff ".jpeg"
+  !insertmacro nicoleMenuOff ".png"
+  !insertmacro nicoleMenuOff ".txt"
 !macroend

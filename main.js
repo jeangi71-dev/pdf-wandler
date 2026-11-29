@@ -1,11 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
-const { PDFDocument } = require('pdf-lib');
+const { PDFDocument, StandardFonts, rgb, degrees } = require('@cantoo/pdf-lib');
 
 const EXT = {
   excel: ['xlsx', 'xls', 'xlsm', 'xlsb', 'xltx', 'xlt', 'csv', 'ods'],
@@ -113,8 +113,22 @@ async function printWith(file, { js, image }) {
 
 const escHtml = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
-async function convertLocal(kind, file, out, key) {
+async function convertLocal(kind, file, out, key, small) {
   let data;
+  if (kind === 'image' && small && /\.(jpe?g|png)$/i.test(file)) {
+    try {
+      const img = nativeImage.createFromPath(file);
+      const s = img.getSize();
+      const max = 1500;
+      if (s.width && s.height) {
+        const k = Math.min(1, max / Math.max(s.width, s.height));
+        const jpg = img.resize({ width: Math.round(s.width * k), height: Math.round(s.height * k), quality: 'best' }).toJPEG(68);
+        const smallFile = path.join(tmpDir, key + '-klein.jpg');
+        await fsp.writeFile(smallFile, jpg);
+        file = smallFile;
+      }
+    } catch {}
+  }
   if (kind === 'pdf') { await fsp.copyFile(file, out); return; }
   if (kind === 'html') {
     data = await printWith(file, { js: false });
@@ -135,34 +149,110 @@ async function convertLocal(kind, file, out, key) {
   await fsp.writeFile(out, data);
 }
 
+const canShrink = (file) => ['excel', 'word'].includes(kindOf(file)) || /\.(jpe?g|png)$/i.test(file);
+
 async function convert(file, opts = {}) {
   const kind = kindOf(file);
   if (!kind) return { ok: false, error: 'Dieser Dateityp wird nicht unterstützt.' };
   let st;
   try { st = await fsp.stat(file); } catch { return { ok: false, error: 'Die Datei wurde nicht gefunden.' }; }
   const excel = kind === 'excel';
+  const small = !!opts.small && canShrink(file);
   const key = crypto.createHash('sha1')
-    .update([file, st.mtimeMs, st.size, excel && opts.activeOnly ? 1 : 0, excel && opts.fitWidth ? 1 : 0].join('|'))
+    .update([file, st.mtimeMs, st.size, excel && opts.activeOnly ? 1 : 0, excel && opts.fitWidth ? 1 : 0, small ? 1 : 0].join('|'))
     .digest('hex').slice(0, 20);
   const out = path.join(tmpDir, key + '.pdf');
   if (infoCache.has(key) && fs.existsSync(out)) return infoCache.get(key);
   try {
     let extra = {};
     if (['excel', 'word', 'ppt'].includes(kind)) {
-      const r = await officeJob({ kind, input: file, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth });
+      const r = await officeJob({ kind, input: file, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth, small });
       if (!r.ok) return { ok: false, error: friendlyError(r.error) };
       extra = { sheets: r.sheets || 0 };
     } else {
-      await convertLocal(kind, file, out, key);
+      await convertLocal(kind, file, out, key, small);
     }
-    const doc = await PDFDocument.load(await fsp.readFile(out), { ignoreEncryption: true, updateMetadata: false });
-    const res = { ok: true, pdf: out, pages: doc.getPageCount(), ...extra };
+    const bytes = await fsp.readFile(out);
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const res = { ok: true, pdf: out, pages: doc.getPageCount(), bytes: bytes.length, ...extra };
     infoCache.set(key, res);
     return res;
   } catch (e) {
     return { ok: false, error: friendlyError(e.message) };
   }
 }
+
+// ---------- Bearbeiten: Seiten drehen/löschen/umsortieren, Stempel, Passwort ----------
+const STAMP_COLORS = { BEZAHLT: [0.10, 0.52, 0.28], KOPIE: [0.15, 0.38, 0.78] };
+const latin1 = (s) => String(s).replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+
+function drawStamp(page, font, text) {
+  const { width, height } = page.getSize();
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  const visW = rot % 180 === 0 ? width : height;
+  const visH = rot % 180 === 0 ? height : width;
+  const target = Math.min(visW * 0.78, visH * 0.6);
+  const size = Math.min(170, target / font.widthOfTextAtSize(text, 1));
+  const w = font.widthOfTextAtSize(text, size);
+  const h = size * 0.72;
+  const a = ((28 + rot) * Math.PI) / 180;
+  const u = [Math.cos(a), Math.sin(a)];
+  const v = [-Math.sin(a), Math.cos(a)];
+  const cx = width / 2, cy = height / 2;
+  const c = STAMP_COLORS[text] || [0.86, 0.18, 0.2];
+  const color = rgb(c[0], c[1], c[2]);
+  const pad = size * 0.24;
+  page.drawRectangle({
+    x: cx - (w / 2 + pad) * u[0] - (h / 2 + pad) * v[0], y: cy - (w / 2 + pad) * u[1] - (h / 2 + pad) * v[1],
+    width: w + 2 * pad, height: h + 2 * pad, rotate: degrees(28 + rot),
+    borderColor: color, borderWidth: Math.max(1.5, size * 0.07), borderOpacity: 0.42,
+  });
+  page.drawText(text, {
+    x: cx - (w / 2) * u[0] - (h / 2) * v[0], y: cy - (w / 2) * u[1] - (h / 2) * v[1],
+    size, font, color, opacity: 0.42, rotate: degrees(28 + rot),
+  });
+}
+
+// Liefert das bearbeitete PDF (ohne Passwort, damit die Vorschau es zeigen kann).
+async function applyEdits(basePdf, edit = {}) {
+  if (!inTmp(basePdf)) throw new Error('Nicht erlaubt');
+  const pages = Array.isArray(edit.pages) && edit.pages.length ? edit.pages : null;
+  const stamp = latin1(edit.stamp || '').trim().toUpperCase().slice(0, 40);
+  if (!pages && !stamp) return basePdf;
+  const key = 'b-' + crypto.createHash('sha1').update(basePdf + JSON.stringify([pages, stamp])).digest('hex').slice(0, 20);
+  const out = path.join(tmpDir, key + '.pdf');
+  if (fs.existsSync(out)) return out;
+  const src = await PDFDocument.load(await fsp.readFile(basePdf), { ignoreEncryption: true });
+  const doc = await PDFDocument.create();
+  const order = pages || src.getPageIndices().map((i) => ({ src: i, rot: 0 }));
+  const copied = await doc.copyPages(src, order.map((p) => p.src));
+  copied.forEach((pg, i) => {
+    const r = Number(order[i].rot) || 0;
+    if (r) pg.setRotation(degrees((pg.getRotation().angle + r) % 360));
+    doc.addPage(pg);
+  });
+  if (stamp) {
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    for (const pg of doc.getPages()) drawStamp(pg, font, stamp);
+  }
+  await fsp.writeFile(out, await doc.save());
+  return out;
+}
+
+async function protect(pdf, password) {
+  if (!password) return pdf;
+  const doc = await PDFDocument.load(await fsp.readFile(pdf), { ignoreEncryption: true });
+  doc.encrypt({ userPassword: password, ownerPassword: password + '-' + crypto.randomBytes(6).toString('hex') });
+  const out = path.join(tmpDir, 'p-' + crypto.randomBytes(8).toString('hex') + '.pdf');
+  await fsp.writeFile(out, await doc.save());
+  return out;
+}
+
+// Fertiges PDF zum Speichern, Senden oder Kopieren.
+async function finalPdf(basePdf, edit = {}) {
+  return protect(await applyEdits(basePdf, edit), edit.password || '');
+}
+const hasEdits = (e) => !!(e && ((e.pages && e.pages.length) || (e.stamp || '').trim() || e.password));
 
 // ---------- Speichern ----------
 function uniquePath(target) {
@@ -187,9 +277,11 @@ async function save({ items, merge, outDir }) {
     try {
       const out = await PDFDocument.create();
       for (const it of items) {
-        const d = await PDFDocument.load(await fsp.readFile(it.pdf), { ignoreEncryption: true });
+        const d = await PDFDocument.load(await fsp.readFile(await applyEdits(it.pdf, it.edit)), { ignoreEncryption: true });
         (await out.copyPages(d, d.getPageIndices())).forEach((p) => out.addPage(p));
       }
+      const pw = (items.find((it) => it.edit && it.edit.password) || { edit: {} }).edit.password;
+      if (pw) out.encrypt({ userPassword: pw, ownerPassword: pw + '-' + crypto.randomBytes(6).toString('hex') });
       await fsp.writeFile(pick.filePath, await out.save());
       return { results: items.map((it) => ({ id: it.id, ok: true, file: pick.filePath })), files: [pick.filePath] };
     } catch (e) {
@@ -200,10 +292,10 @@ async function save({ items, merge, outDir }) {
   const files = [];
   for (const it of items) {
     try {
-      if (it.kind === 'pdf') { results.push({ id: it.id, ok: true, file: it.src, skipped: true }); continue; }
+      if (it.kind === 'pdf' && !hasEdits(it.edit)) { results.push({ id: it.id, ok: true, file: it.src, skipped: true }); continue; }
       const dir = outDir || path.dirname(it.src);
       const target = uniquePath(path.join(dir, path.basename(it.src, path.extname(it.src)) + '.pdf'));
-      await fsp.copyFile(it.pdf, target);
+      await fsp.copyFile(await finalPdf(it.pdf, it.edit), target);
       results.push({ id: it.id, ok: true, file: target });
       files.push(target);
     } catch (e) {
@@ -318,10 +410,11 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.show());
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  if (flag('test-log')) win.webContents.on('console-message', (ev) => { try { fs.appendFileSync(flag('test-log'), ev.message + '\n'); } catch {} });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('did-finish-load', async () => {
     const files = argvFiles(process.argv);
-    if (files.length) win.webContents.send('add-paths', files);
+    if (files.length) win.webContents.send('add-paths', files, process.argv.includes('--umwandeln'));
     const shot = flag('test-shot');
     if (shot) {
       if (flag('test-dark')) nativeTheme.themeSource = 'dark';
@@ -329,6 +422,10 @@ function createWindow() {
       await new Promise((r) => setTimeout(r, 1500));
       while (Date.now() < deadline && !(await win.webContents.executeJavaScript('window.__idle ? window.__idle() : false'))) {
         await new Promise((r) => setTimeout(r, 400));
+      }
+      if (flag('test-js')) {
+        await win.webContents.executeJavaScript(fs.readFileSync(flag('test-js'), 'utf8'));
+        await new Promise((r) => setTimeout(r, 600));
       }
       if (flag('test-print')) {
         await win.webContents.executeJavaScript('window.__act("print")');
@@ -347,7 +444,11 @@ function createWindow() {
   nativeTheme.on('updated', () => { try { win.setTitleBarOverlay(overlayColors()); } catch {} });
 }
 
-if (!app.requestSingleInstanceLock()) {
+// Prüfläufe nutzen ein eigenes Profil und stören eine geöffnete App nicht.
+const testMode = process.argv.some((x) => x.startsWith('--test-shot='));
+if (testMode) app.setPath('userData', path.join(app.getPath('temp'), 'nicole-wandelt-um-pruefung'));
+
+if (!testMode && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => {
@@ -355,7 +456,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
     const files = argvFiles(argv);
-    if (files.length) win.webContents.send('add-paths', files);
+    if (files.length) win.webContents.send('add-paths', files, argv.includes('--umwandeln'));
   });
 
   app.whenReady().then(() => {
@@ -390,10 +491,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('open', (_e, file) => shell.openPath(file));
     ipcMain.handle('reveal', (_e, file) => shell.showItemInFolder(file));
-    ipcMain.handle('get-settings', () => readSettings());
+    ipcMain.handle('get-settings', () => ({ ...readSettings(), __test: !!flag('test-shot'), __intro: !!flag('test-intro') }));
     ipcMain.handle('set-settings', (_e, s) => { try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch {} });
 
     ipcMain.handle('print', (_e, file) => printPdf(file));
+    ipcMain.handle('apply-edits', async (_e, file, edit) => {
+      try { return { ok: true, pdf: await applyEdits(file, edit) }; } catch (err) { return { ok: false, error: friendlyError(err.message) }; }
+    });
     ipcMain.handle('print-ready', (e, ok) => {
       const pw = BrowserWindow.fromWebContents(e.sender);
       const job = pw && printJobs.get(pw.id);
@@ -411,8 +515,8 @@ if (!app.requestSingleInstanceLock()) {
           (success, reason) => done({ ok: success, canceled: !success && /cancel/i.test(reason || ''), error: reason }));
       }
     });
-    ipcMain.handle('mail', async (_e, file, name) => {
-      const copy = await namedCopy(file, name);
+    ipcMain.handle('mail', async (_e, file, name, edit) => {
+      const copy = await namedCopy(await finalPdf(file, edit), name);
       const r = await runPs(
         "if (-not (Test-Path 'Registry::HKEY_CLASSES_ROOT\\Outlook.Application')) { 'KEIN'; exit }; " +
         "try { $o = New-Object -ComObject Outlook.Application; $m = $o.CreateItem(0); $m.Subject = $env:PDFW_SUBJECT; " +
@@ -421,8 +525,8 @@ if (!app.requestSingleInstanceLock()) {
       if (r === 'OK') return { ok: true };
       return { ok: false, noOutlook: true };
     });
-    ipcMain.handle('copy-file', async (_e, file, name) => {
-      const copy = await namedCopy(file, name);
+    ipcMain.handle('copy-file', async (_e, file, name, edit) => {
+      const copy = await namedCopy(await finalPdf(file, edit), name);
       const r = await runPs("Set-Clipboard -LiteralPath $env:PDFW_FILE; 'OK'", { PDFW_FILE: copy });
       return { ok: r === 'OK' };
     });
