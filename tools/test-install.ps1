@@ -1,4 +1,4 @@
-# Spielt die Installation durch und speichert von jedem Schritt ein Bild in test-out\.
+﻿# Spielt die Installation durch und speichert von jedem Schritt ein Bild in test-out\.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'test-out'
@@ -24,7 +24,7 @@ function Shot($h, $name) {
 }
 function Click($h) { [void][W]::SendMessage([W]::GetDlgItem($h, 1), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) }
 
-$exe = Get-ChildItem (Join-Path $root 'dist') -Filter 'Nicole-wandelt-um-Setup-*.exe' | Select-Object -First 1
+$exe = Get-ChildItem (Join-Path $root 'dist') -Filter 'Nicole-wandelt-um-Setup-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $p = Start-Process $exe.FullName -PassThru
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle }

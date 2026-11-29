@@ -24,3 +24,6 @@ Windows-Programm (Electron), das Excel, Word, PowerPoint, Bilder, Text und Webse
 - pdf.js: Dokumente mit `closeDoc` schliessen (`doc.loadingTask.destroy()`); `doc.destroy()` gibt es nicht mehr – das liess bis 1.0.2 die Vorschau beim Wechsel zur zweiten Datei scheitern.
 - Prüfläufe (`--test-shot`) nutzen ein eigenes Profil und keine Einzelinstanz-Sperre, damit sie eine geöffnete App nicht stören. `--test-js=<datei>` führt Bedienschritte aus, `--test-log=<datei>` schreibt Meldungen mit.
 - Stand Veröffentlichung: 1.0.1 = neuste reguläre Version (Updates). 1.0.2 und 1.0.3 sind Vorabversionen (nur per Direktlink), weil Smart App Control sie auf dem Entwicklungs-PC blockiert.
+- Stand 30.11.2026: Der Nutzer hat Smart App Control auf dem Entwicklungs-PC selbst ausgeschaltet; verpackte Versionen starten hier wieder. 1.0.4 ist die reguläre Version (Updates), auf diesem PC richtig installiert. Auf fremden PCs mit eingeschaltetem Smart App Control kann eine unsignierte Version weiterhin blockiert werden; Signatur (Certum Open Source, ca. 49 Euro) wurde abgeklärt, vom Nutzer vorerst nicht gewünscht.
+- Drucken: jede Seite bekommt ihr eigenes Format (benannte `@page`-Regeln in print.html), sonst ergeben gemischte Hoch-/Querformate zusätzliche Blätter.
+- `tools\test-install.ps1` nimmt die neuste Installationsdatei aus `dist\` (nicht die erste im Alphabet).

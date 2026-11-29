@@ -19,10 +19,12 @@ const file = new URLSearchParams(location.search).get('f');
 try {
   const doc = await pdfjsLib.getDocument({ data: await window.api.readPdf(file) }).promise;
   const scale = doc.numPages > 25 ? 2.6 : 3.6;
+  const sizes = new Set();
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const base = page.getViewport({ scale: 1 });
-    if (n === 1) document.getElementById('page').textContent = `@page { size: ${base.width}pt ${base.height}pt; margin: 0; }`;
+    const name = 's' + Math.round(base.width) + 'x' + Math.round(base.height);
+    if (!sizes.has(name)) { sizes.add(name); document.getElementById('page').textContent += `@page ${name} { size: ${base.width}pt ${base.height}pt; margin: 0; } `; }
     const vp = page.getViewport({ scale });
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
@@ -31,6 +33,7 @@ try {
     const img = new Image();
     img.style.width = base.width + 'pt';
     img.style.height = base.height + 'pt';
+    img.style.page = name;
     img.src = URL.createObjectURL(blob);
     await img.decode();
     document.body.appendChild(img);
