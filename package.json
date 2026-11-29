@@ -1,7 +1,7 @@
 {
   "name": "pdf-wandler",
   "productName": "Nicole wandelt um",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Wandelt Excel, Word, PowerPoint, Bilder und Texte originalgetreu in PDF um.",
   "author": "Nicole wandelt um",
   "main": "main.js",
