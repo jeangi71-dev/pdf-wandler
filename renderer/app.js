@@ -155,7 +155,16 @@ async function showPreview() {
   const it = items.find((i) => i.id === selId);
   const label = $('#pvlabel');
   if (!it) { label.textContent = 'Vorschau'; hint('Hier siehst du, wie das PDF aussehen wird.'); return; }
-  if (it.status === 'queued' || it.status === 'working') { label.textContent = 'Vorschau'; hint('<div class="spin"></div>Vorschau wird erstellt …'); return; }
+  if (it.status === 'queued') { label.textContent = 'Vorschau'; hint('<div class="spin"></div>Gleich an der Reihe …'); return; }
+  if (it.status === 'working') {
+    label.textContent = 'Vorschau';
+    hint(`<div class="scene" aria-hidden="true">
+      <div class="sheet in ${it.kind}"><b>${LETTER[it.kind]}</b><i></i><i></i><i></i></div>
+      <div class="machine"><span class="slot"></span><span class="lamp"></span><span class="gear">✦</span><span class="slot low"></span></div>
+      <div class="sheet out"><i></i><i></i><b>PDF</b></div>
+    </div>Wird in PDF umgewandelt …`);
+    return;
+  }
   if (it.status === 'error' || !it.pdf) { label.textContent = 'Vorschau'; hint(esc(it.error || 'Keine Vorschau möglich.'), 'err'); return; }
   try {
     if (pvFor !== it.pdf) {

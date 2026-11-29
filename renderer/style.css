@@ -87,6 +87,28 @@ body.empty .drop-sub { font-size: 14px; }
 .hint.err { color: var(--err); }
 .spin { width: 26px; height: 26px; margin: 0 auto 10px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--accent); animation: rot .8s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
+/* Animation waehrend des Umwandelns: Blatt faellt in die Maschine, unten kommt das PDF heraus */
+.scene { position: relative; width: 170px; height: 236px; margin: 0 auto 14px; }
+.sheet { position: absolute; left: 59px; width: 52px; height: 66px; border-radius: 7px; box-shadow: 0 3px 8px rgba(0,0,0,.18); z-index: 1; display: flex; flex-direction: column; gap: 5px; padding: 8px 7px; }
+.sheet i { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.75); }
+.sheet i:nth-of-type(2) { width: 70%; }
+.sheet.in { top: 0; background: #6b6d76; animation: sheetIn 2.6s cubic-bezier(.5,0,.6,1) infinite; }
+.sheet.in.excel { background: #1d7a45; } .sheet.in.word { background: #2b5fb8; } .sheet.in.ppt { background: #c8502c; } .sheet.in.image { background: #7a56c2; }
+.sheet.in b { color: #fff; font-size: 13px; line-height: 1; }
+.sheet.out { top: 96px; background: #fff; animation: sheetOut 2.6s cubic-bezier(.3,.6,.3,1) infinite; }
+.sheet.out i { background: #dfe1e8; }
+.sheet.out b { margin-top: auto; background: var(--brand); color: #fff; font-size: 11px; line-height: 1; padding: 4px 0; border-radius: 4px; text-align: center; letter-spacing: .5px; }
+.machine { position: absolute; left: 15px; top: 84px; width: 140px; height: 76px; border-radius: 16px; z-index: 2; background: linear-gradient(160deg, #3a4160, #1f2333); box-shadow: 0 8px 20px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.18); animation: rumble 2.6s linear infinite; }
+.slot { position: absolute; left: 36px; right: 36px; top: 9px; height: 6px; border-radius: 3px; background: #0c0e17; }
+.slot.low { top: auto; bottom: 9px; }
+.lamp { position: absolute; right: 14px; top: 32px; width: 9px; height: 9px; border-radius: 50%; background: #57d08a; animation: blink 0.65s ease-in-out infinite alternate; }
+.gear { position: absolute; left: 0; right: 0; top: 24px; text-align: center; color: #ffc233; font-size: 24px; line-height: 28px; animation: twirl 2.6s linear infinite; }
+@keyframes sheetIn { 0% { transform: translateY(-14px) rotate(-6deg); opacity: 0; } 12% { opacity: 1; } 42% { transform: translateY(92px) rotate(0); opacity: 1; } 43%, 100% { transform: translateY(92px); opacity: 0; } }
+@keyframes sheetOut { 0%, 48% { transform: translateY(0); opacity: 0; } 49% { opacity: 1; } 80% { transform: translateY(70px); opacity: 1; } 92% { transform: translateY(70px); opacity: 1; } 100% { transform: translateY(78px); opacity: 0; } }
+@keyframes rumble { 0%, 36%, 62%, 100% { transform: none; } 40%, 48%, 56% { transform: translateX(-2px) rotate(-1deg); } 44%, 52%, 60% { transform: translateX(2px) rotate(1deg); } }
+@keyframes twirl { 0%, 34% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.25); } 64%, 100% { transform: rotate(360deg) scale(1); } }
+@keyframes blink { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sheet.in, .sheet.out, .machine, .gear, .lamp { animation: none; } .sheet.in { opacity: 0; } .sheet.out { transform: translateY(70px); } }
 .opts { flex: none; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .optstitle { margin: 0 0 8px; font-size: 12.5px; color: var(--text2); }
 .opts label { display: flex; align-items: center; gap: 8px; font-size: 13.5px; padding: 3px 0; }
