@@ -48,7 +48,7 @@ function startWorker() {
       if (!line) continue;
       let msg;
       try { msg = JSON.parse(Buffer.from(line, 'base64').toString('utf8')); } catch { continue; }
-      if (msg.event === 'pid') { officePids.add(msg.pid); continue; }
+      if (msg.event === 'pid') { officePids.add(msg.pid); rememberOffice(msg.pid, msg.start); continue; }
       if (pending) { const p = pending; pending = null; clearTimeout(p.timer); p.resolve(msg); }
     }
   });
@@ -62,6 +62,28 @@ function startWorker() {
 function killOffice() {
   for (const pid of officePids) { try { process.kill(pid); } catch {} }
   officePids.clear();
+  forgetOffice();
+}
+
+// Merkzettel der gestarteten Office-Prozesse: Wird die App hart beendet (Absturz, Installation, Task-Manager),
+// bleiben unsichtbare Excel/Word-Prozesse zurück. Beim nächsten Start werden genau diese aufgeräumt.
+const officeNote = () => path.join(app.getPath('userData'), 'office-prozesse.json');
+function rememberOffice(pid, start) {
+  if (!start) return;
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(officeNote(), 'utf8')); } catch {}
+  list.push({ pid, start });
+  try { fs.writeFileSync(officeNote(), JSON.stringify(list)); } catch {}
+}
+function forgetOffice() { try { fs.rmSync(officeNote(), { force: true }); } catch {} }
+function cleanOldOffice() {
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(officeNote(), 'utf8')); } catch { return; }
+  forgetOffice();
+  if (!Array.isArray(list) || !list.length) return;
+  const script = list.filter((e) => Number.isInteger(e.pid) && /^\d+$/.test(String(e.start)))
+    .map((e) => `try { $p = Get-Process -Id ${e.pid} -ErrorAction Stop; if ([string]$p.StartTime.Ticks -eq '${e.start}' -and 'EXCEL','WINWORD','POWERPNT' -contains $p.ProcessName -and $p.MainWindowTitle -eq '') { Stop-Process -Id ${e.pid} -Force } } catch {}`).join('; ');
+  if (script) execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout: 30000 }, () => {});
 }
 
 function officeJob(job) {
@@ -86,6 +108,7 @@ function friendlyError(msg) {
   const m = String(msg || '');
   if (/80040154|REGDB_E_CLASSNOTREG|nicht registriert|not registered/i.test(m)) return 'Microsoft Office wurde auf diesem PC nicht gefunden.';
   if (/passwor|kennwort/i.test(m)) return 'Die Datei ist mit einem Passwort geschützt.';
+  if (/Dateiformat oder die Dateierweiterung|beschädigt|corrupt|not a valid/i.test(m)) return 'Die Datei ist beschädigt oder hat ein falsches Format und lässt sich nicht öffnen.';
   return m.replace(/\s+/g, ' ').trim() || 'Unbekannter Fehler.';
 }
 
@@ -139,8 +162,13 @@ async function convertLocal(kind, file, out, key, small) {
     data = await printWith(page, { js: true, image: true });
   } else {
     const raw = await fsp.readFile(file);
-    let text = raw.toString('utf8');
-    if (text.includes('�')) text = raw.toString('latin1');
+    let text;
+    if (raw[0] === 0xFF && raw[1] === 0xFE) text = raw.toString('utf16le');
+    else if (raw[0] === 0xFE && raw[1] === 0xFF) text = Buffer.from(raw).swap16().toString('utf16le');
+    else {
+      text = raw.toString('utf8');
+      if (text.includes('�')) text = new TextDecoder('windows-1252').decode(raw);
+    }
     const page = path.join(tmpDir, key + '.html');
     await fsp.writeFile(page,
       `<!doctype html><meta charset="utf-8"><style>body{margin:0}pre{font:10pt/1.45 Consolas,'Courier New',monospace;white-space:pre-wrap;word-wrap:break-word;margin:0}</style><pre>${escHtml(text.replace(/^﻿/, ''))}</pre>`);
@@ -165,16 +193,23 @@ async function convert(file, opts = {}) {
   if (infoCache.has(key) && fs.existsSync(out)) return infoCache.get(key);
   try {
     let extra = {};
+    // Office kommt mit sehr langen Pfaden nicht zurecht (Excel ab ca. 218 Zeichen): dann eine Kopie mit kurzem Namen umwandeln.
+    let input = file;
+    if (file.length > 200 && kind !== 'html' && kind !== 'pdf') {
+      input = path.join(tmpDir, 'q-' + key + path.extname(file).toLowerCase());
+      await fsp.copyFile(file, input);
+    }
     if (['excel', 'word', 'ppt'].includes(kind)) {
-      const r = await officeJob({ kind, input: file, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth, small });
+      const r = await officeJob({ kind, input, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth, small });
       if (!r.ok) return { ok: false, error: friendlyError(r.error) };
       extra = { sheets: r.sheets || 0 };
     } else {
-      await convertLocal(kind, file, out, key, small);
+      await convertLocal(kind, input, out, key, small);
     }
     const bytes = await fsp.readFile(out);
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-    const res = { ok: true, pdf: out, pages: doc.getPageCount(), bytes: bytes.length, ...extra };
+    if (!doc.getPageCount()) return { ok: false, error: 'Die Datei ist leer – es gibt nichts umzuwandeln.' };
+    const res = { ok: true, pdf: out, pages: doc.getPageCount(), bytes: bytes.length, mtime: st.mtimeMs, ...extra };
     infoCache.set(key, res);
     return res;
   } catch (e) {
@@ -268,7 +303,7 @@ function uniquePath(target) {
 async function save({ items, merge, outDir }) {
   if (merge) {
     const first = items[0].src;
-    const pick = await dialog.showSaveDialog(win, {
+    const pick = flag('test-merge') ? { filePath: flag('test-merge') } : await dialog.showSaveDialog(win, {
       title: 'Zusammengefügtes PDF speichern',
       defaultPath: path.join(outDir || path.dirname(first), path.basename(first, path.extname(first)) + ' (zusammengefügt).pdf'),
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -366,7 +401,8 @@ async function expand(paths) {
   return { found, skipped };
 }
 
-const argvFiles = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && kindOf(a) && fs.existsSync(a));
+const isDir = (a) => { try { return fs.statSync(a).isDirectory(); } catch { return false; } };
+const argvFiles = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && a !== '.' && ((kindOf(a) && fs.existsSync(a)) || (app.isPackaged || argv.indexOf(a) > 1 ? isDir(a) : false)));
 const flag = (name) => { const a = process.argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
 
 // ---------- Updates: neue Version wird im Hintergrund geladen und beim Schliessen installiert ----------
@@ -418,7 +454,7 @@ function createWindow() {
     const shot = flag('test-shot');
     if (shot) {
       if (flag('test-dark')) nativeTheme.themeSource = 'dark';
-      const deadline = Date.now() + 180000;
+      const deadline = Date.now() + (Number(flag('test-wait')) || 180) * 1000;
       await new Promise((r) => setTimeout(r, 1500));
       while (Date.now() < deadline && !(await win.webContents.executeJavaScript('window.__idle ? window.__idle() : false'))) {
         await new Promise((r) => setTimeout(r, 400));
@@ -479,6 +515,7 @@ if (!testMode && !app.requestSingleInstanceLock()) {
       return r.canceled ? [] : r.filePaths;
     });
     ipcMain.handle('expand', (_e, paths) => expand(paths));
+    ipcMain.handle('mtimes', (_e, paths) => Promise.all(paths.map((p) => fsp.stat(p).then((s) => s.mtimeMs, () => null))));
     ipcMain.handle('convert', (_e, file, opts) => convert(file, opts));
     ipcMain.handle('read-pdf', (_e, file) => {
       if (path.dirname(path.resolve(file)) !== tmpDir) throw new Error('Nicht erlaubt');
@@ -533,6 +570,7 @@ if (!testMode && !app.requestSingleInstanceLock()) {
     ipcMain.handle('version', () => app.getVersion());
     ipcMain.handle('install-update', () => { restartAfterUpdate = true; app.quit(); });
 
+    cleanOldOffice();
     createWindow();
     setupUpdates();
   });

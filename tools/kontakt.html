@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>lädt</title>
+<style>
+body { margin: 0; padding: 10px; background: #dcdde2; font: 12px "Segoe UI", sans-serif; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.cell { background: #f4f4f6; border-radius: 6px; padding: 6px; height: 448px; display: flex; flex-direction: column; overflow: hidden; }
+.cell b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.cell span { color: #666; font-size: 11px; }
+.box { flex: 1; display: grid; place-items: center; min-height: 0; }
+canvas { max-width: 100%; max-height: 395px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.err { color: #b00; }
+</style></head><body>
+<script type="module">
+import * as pdfjsLib from '../node_modules/pdfjs-dist/build/pdf.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../node_modules/pdfjs-dist/build/pdf.worker.mjs', import.meta.url).href;
+const fs = require('fs'); const path = require('path');
+const q = new URLSearchParams(location.search);
+const dir = q.get('dir'); const files = JSON.parse(q.get('files')); const pages = Number(q.get('pages')) || 1;
+for (const f of files) {
+  let doc = null, err = '';
+  try { doc = await pdfjsLib.getDocument({ data: new Uint8Array(fs.readFileSync(path.join(dir, f))) }).promise; } catch (e) { err = e.message; }
+  for (let n = 1; n <= pages; n++) {
+    if (doc && n > doc.numPages) break;
+    const cell = document.createElement('div'); cell.className = 'cell';
+    const size = (fs.statSync(path.join(dir, f)).size / 1024).toFixed(0);
+    cell.innerHTML = `<b></b><span></span><div class="box"></div>`;
+    cell.querySelector('b').textContent = f;
+    cell.querySelector('span').textContent = doc ? `Seite ${n} von ${doc.numPages} · ${size} KB` : 'FEHLER: ' + err;
+    if (!doc) cell.querySelector('span').className = 'err';
+    document.body.appendChild(cell);
+    if (!doc) break;
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min(620 / base.width, 790 / base.height) });
+    const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    cell.querySelector('.box').appendChild(c);
+  }
+}
+document.title = 'fertig';
+</script></body></html>

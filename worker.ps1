@@ -15,7 +15,7 @@ function New-App($prog, $procName) {
   $before = @(Get-Process $procName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   $a = New-Object -ComObject $prog
   $after = @(Get-Process $procName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-  foreach ($id in $after) { if ($before -notcontains $id) { Send-Msg @{ event = 'pid'; pid = $id } } }
+  foreach ($id in $after) { if ($before -notcontains $id) { $st = ''; try { $st = [string](Get-Process -Id $id).StartTime.Ticks } catch {}; Send-Msg @{ event = 'pid'; pid = $id; start = $st } } }
   return $a
 }
 
@@ -52,7 +52,9 @@ function Get-Ppt {
 
 function Convert-Excel($job) {
   $x = Get-Excel
-  $wb = $x.Workbooks.Open($job.input, 0, $true, $m, '', $m, $true, $m, $m, $m, $m, $m, $false, $true)
+  # "Local" nur bei Textdateien: bei manchen xlsx-Dateien scheitert das Oeffnen sonst ("Open-Eigenschaft kann nicht zugeordnet werden").
+  $local = [bool]($job.input -match '\.(csv|txt)$')
+  $wb = $x.Workbooks.Open($job.input, 0, $true, $m, '', $m, $true, $m, $m, $m, $m, $m, $false, $local)
   try {
     $q = 0; if ($job.small) { $q = 1 }
     $sheets = $wb.Worksheets.Count
@@ -82,7 +84,8 @@ function Convert-Word($job) {
 
 function Convert-Ppt($job) {
   $p = Get-Ppt
-  $pres = $p.Presentations.Open($job.input, -1, 0, 0)
+  # Der Zusatz "::x::" gibt ein Passwort mit: geschuetzte Dateien melden dann sofort einen Fehler, statt unsichtbar nachzufragen.
+  $pres = $p.Presentations.Open($job.input + '::x::', -1, 0, 0)
   try { $pres.SaveAs($job.output, 32) } finally { try { $pres.Close() } catch {} }
   return @{}
 }

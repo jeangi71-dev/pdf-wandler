@@ -60,7 +60,7 @@ async function pump() {
       if (!items.includes(it)) continue;
       if (JSON.stringify(it.opts) !== key) { it.status = 'queued'; continue; }
       if (r.ok) {
-        Object.assign(it, { status: 'ready', pdf: r.pdf, pages: r.pages, basePages: r.pages, bytes: r.bytes, sheets: r.sheets || 0, error: null, view: null, thumbs: null });
+        Object.assign(it, { status: 'ready', pdf: r.pdf, pages: r.pages, basePages: r.pages, bytes: r.bytes, mtime: r.mtime, sheets: r.sheets || 0, error: null, view: null, thumbs: null });
         it.edit.pages = null;
         if (it.edit.stamp) await refreshView(it, true);
       } else Object.assign(it, { status: 'error', pdf: null, view: null, error: r.error });
@@ -73,6 +73,7 @@ async function pump() {
 }
 const isIdle = () => !pumping && !saving && !acting && !items.some((i) => i.status === 'queued' || i.status === 'working');
 window.__idle = isIdle;
+window.__items = () => items.map((i) => ({ name: i.name, kind: i.kind, status: i.status, pages: i.pages, sheets: i.sheets, bytes: i.bytes, error: i.error || i.saveError || '' }));
 
 // Bearbeitetes PDF (Seiten, Stempel) fuer Vorschau und Druck neu erstellen.
 async function refreshView(it, quiet) {
@@ -409,6 +410,27 @@ $('#tSmall').onclick = () => {
   render(); showPreview(); pump();
   toast(it.opts.small ? 'Wird kleiner gemacht: Bilder werden für E-Mail verkleinert.' : 'Wieder in voller Qualität.');
 };
+
+// ---------- Geänderte Originale erkennen ----------
+// Wer die Datei in Word/Excel korrigiert und speichert, bekommt beim Zurückkehren automatisch das neue PDF.
+async function checkChanged() {
+  const list = items.filter((i) => i.mtime && (i.status === 'ready' || i.status === 'saved'));
+  if (!list.length || saving || acting) return;
+  const now = await api.mtimes(list.map((i) => i.path));
+  let n = 0;
+  list.forEach((it, k) => {
+    if (now[k] && now[k] !== it.mtime && items.includes(it) && (it.status === 'ready' || it.status === 'saved')) {
+      Object.assign(it, { status: 'queued', pdf: null, view: null, saved: null, saveError: null, thumbs: null });
+      n++;
+    }
+  });
+  if (!n) return;
+  if (panel) panel = null;
+  render(); showPreview(); pump();
+  toast(n === 1 ? 'Das Original wurde geändert – das PDF wird neu erstellt.' : `${n} Originale wurden geändert – die PDFs werden neu erstellt.`);
+}
+window.addEventListener('focus', checkChanged);
+window.__checkChanged = checkChanged;
 
 // ---------- Einführung und Hilfe ----------
 function showIntro(on) { $('#intro').hidden = !on; }

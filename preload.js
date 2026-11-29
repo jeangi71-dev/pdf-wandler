@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   pathOf: (file) => webUtils.getPathForFile(file),
   pick: () => ipcRenderer.invoke('pick'),
   expand: (paths) => ipcRenderer.invoke('expand', paths),
+  mtimes: (paths) => ipcRenderer.invoke('mtimes', paths),
   convert: (file, opts) => ipcRenderer.invoke('convert', file, opts),
   readPdf: (file) => ipcRenderer.invoke('read-pdf', file),
   save: (req) => ipcRenderer.invoke('save', req),
