@@ -126,6 +126,8 @@ function render() {
     </li>`).join('');
 
   const sel = items.find((i) => i.id === selId);
+  $('#actions').hidden = !(sel && sel.pdf);
+  for (const b of document.querySelectorAll('#actions button')) b.disabled = !!acting;
   const excel = sel && sel.kind === 'excel';
   $('#opts').hidden = !excel;
   if (excel) {
@@ -217,6 +219,38 @@ function toast(text, actions = []) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, actions.length ? 9000 : 4500);
 }
+
+// ---------- Drucken, E-Mail, Kopieren (für die ausgewählte Datei) ----------
+let acting = false;
+async function act(kind) {
+  const it = items.find((i) => i.id === selId);
+  if (!it || !it.pdf || acting) return;
+  acting = true; render();
+  try {
+    if (kind === 'print') {
+      toast('Druck wird vorbereitet …');
+      const r = await api.print(it.pdf);
+      if (r.ok) toast('An den Drucker geschickt.');
+      else if (r.canceled) $('#toast').hidden = true;
+      else toast('Drucken hat nicht geklappt.');
+    } else if (kind === 'mail') {
+      toast('E-Mail wird geöffnet …');
+      const r = await api.mail(it.pdf, it.name);
+      if (r.ok) toast('Neue E-Mail mit dem PDF im Anhang ist offen.');
+      else {
+        const c = await api.copyFile(it.pdf, it.name);
+        toast(c.ok ? 'Outlook ist nicht bereit. Das PDF ist kopiert – in deiner E-Mail mit Strg+V einfügen.' : 'Die E-Mail konnte nicht geöffnet werden.');
+      }
+    } else {
+      const r = await api.copyFile(it.pdf, it.name);
+      toast(r.ok ? 'PDF kopiert – mit Strg+V einfügen, wo du es brauchst.' : 'Kopieren hat nicht geklappt.');
+    }
+  } finally { acting = false; render(); }
+}
+window.__act = act;
+$('#actPrint').onclick = () => act('print');
+$('#actMail').onclick = () => act('mail');
+$('#actCopy').onclick = () => act('copy');
 
 // ---------- Bedienung ----------
 $('#drop').onclick = async () => addPaths(await api.pick());

@@ -81,6 +81,10 @@ body.empty .drop-sub { font-size: 14px; }
 .icon { width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; font-size: 18px; color: var(--text2); }
 .icon:hover:not(:disabled) { background: var(--line); color: var(--text); }
 .icon:disabled { opacity: .35; cursor: default; }
+.actions { flex: none; display: flex; gap: 8px; margin: 6px 0 4px; }
+.actions button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 34px; border: 1px solid var(--line2); border-radius: 9px; background: var(--bg); font-size: 13px; white-space: nowrap; }
+.actions button:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); }
+.actions button:disabled { opacity: .5; cursor: default; }
 .stage { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 8px 4px 12px; }
 .stage canvas { background: #fff; box-shadow: var(--paper-shadow); border-radius: 2px; }
 .hint { align-self: center; text-align: center; color: var(--text3); font-size: 13px; max-width: 260px; }

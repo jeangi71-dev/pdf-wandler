@@ -213,6 +213,41 @@ async function save({ items, merge, outDir }) {
   return { results, files };
 }
 
+// ---------- Drucken, E-Mail, Kopieren ----------
+const printJobs = new Map();
+const inTmp = (file) => path.dirname(path.resolve(file)) === tmpDir;
+
+function printPdf(file) {
+  if (!inTmp(file)) return { ok: false, error: 'Nicht erlaubt' };
+  return new Promise((resolve) => {
+    const pw = new BrowserWindow({
+      show: false, parent: win, width: 900, height: 1200,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    });
+    printJobs.set(pw.id, resolve);
+    pw.loadFile(path.join(__dirname, 'renderer', 'print.html'), { query: { f: file } });
+  });
+}
+
+// Kopie mit dem richtigen Dateinamen (die Zwischendatei hat nur eine Nummer als Namen).
+async function namedCopy(file, name) {
+  if (!inTmp(file)) throw new Error('Nicht erlaubt');
+  const dir = path.join(tmpDir, 'teilen', path.basename(file, '.pdf'));
+  await fsp.mkdir(dir, { recursive: true });
+  const clean = String(name || 'Dokument').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_');
+  const target = path.join(dir, clean + '.pdf');
+  await fsp.copyFile(file, target);
+  return target;
+}
+
+function runPs(script, env, timeout = 60000) {
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, env: { ...process.env, ...env }, timeout },
+      (_err, stdout) => resolve(String(stdout || '').trim().split(/\r?\n/).pop() || ''));
+  });
+}
+
 // ---------- Einstellungen ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'einstellungen.json');
 function readSettings() {
@@ -295,6 +330,12 @@ function createWindow() {
       while (Date.now() < deadline && !(await win.webContents.executeJavaScript('window.__idle ? window.__idle() : false'))) {
         await new Promise((r) => setTimeout(r, 400));
       }
+      if (flag('test-print')) {
+        await win.webContents.executeJavaScript('window.__act("print")');
+      }
+      if (flag('test-copy')) {
+        await win.webContents.executeJavaScript('window.__act("copy")');
+      }
       if (flag('test-save')) {
         await win.webContents.executeJavaScript('window.__convertAll()');
       }
@@ -352,6 +393,39 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('get-settings', () => readSettings());
     ipcMain.handle('set-settings', (_e, s) => { try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch {} });
 
+    ipcMain.handle('print', (_e, file) => printPdf(file));
+    ipcMain.handle('print-ready', (e, ok) => {
+      const pw = BrowserWindow.fromWebContents(e.sender);
+      const job = pw && printJobs.get(pw.id);
+      if (!job) return;
+      printJobs.delete(pw.id);
+      const done = (res) => { try { pw.destroy(); } catch {} job(res); };
+      if (!ok) { done({ ok: false, error: 'Das PDF konnte nicht für den Druck vorbereitet werden.' }); return; }
+      const testOut = flag('test-print');
+      if (testOut) {
+        pw.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true })
+          .then((d) => { fs.writeFileSync(testOut, d); done({ ok: true }); })
+          .catch((err) => done({ ok: false, error: err.message }));
+      } else {
+        pw.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' } },
+          (success, reason) => done({ ok: success, canceled: !success && /cancel/i.test(reason || ''), error: reason }));
+      }
+    });
+    ipcMain.handle('mail', async (_e, file, name) => {
+      const copy = await namedCopy(file, name);
+      const r = await runPs(
+        "if (-not (Test-Path 'Registry::HKEY_CLASSES_ROOT\\Outlook.Application')) { 'KEIN'; exit }; " +
+        "try { $o = New-Object -ComObject Outlook.Application; $m = $o.CreateItem(0); $m.Subject = $env:PDFW_SUBJECT; " +
+        "[void]$m.Attachments.Add($env:PDFW_FILE); $m.Display(); 'OK' } catch { 'FEHLER ' + $_.Exception.Message }",
+        { PDFW_FILE: copy, PDFW_SUBJECT: path.basename(copy, '.pdf') }, 25000);
+      if (r === 'OK') return { ok: true };
+      return { ok: false, noOutlook: true };
+    });
+    ipcMain.handle('copy-file', async (_e, file, name) => {
+      const copy = await namedCopy(file, name);
+      const r = await runPs("Set-Clipboard -LiteralPath $env:PDFW_FILE; 'OK'", { PDFW_FILE: copy });
+      return { ok: r === 'OK' };
+    });
     ipcMain.handle('version', () => app.getVersion());
     ipcMain.handle('install-update', () => { restartAfterUpdate = true; app.quit(); });
 

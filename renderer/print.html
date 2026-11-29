@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Drucken</title>
+<style>
+html, body { margin: 0; padding: 0; background: #fff; }
+img { display: block; break-after: page; }
+img:last-child { break-after: auto; }
+</style>
+<style id="page"></style>
+</head>
+<body>
+<script type="module">
+import * as pdfjsLib from '../node_modules/pdfjs-dist/build/pdf.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../node_modules/pdfjs-dist/build/pdf.worker.mjs', import.meta.url).href;
+
+const file = new URLSearchParams(location.search).get('f');
+try {
+  const doc = await pdfjsLib.getDocument({ data: await window.api.readPdf(file) }).promise;
+  const scale = doc.numPages > 25 ? 2.6 : 3.6;
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    if (n === 1) document.getElementById('page').textContent = `@page { size: ${base.width}pt ${base.height}pt; margin: 0; }`;
+    const vp = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+    await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+    const img = new Image();
+    img.style.width = base.width + 'pt';
+    img.style.height = base.height + 'pt';
+    img.src = URL.createObjectURL(blob);
+    await img.decode();
+    document.body.appendChild(img);
+    canvas.width = canvas.height = 0;
+  }
+  window.api.printReady(true);
+} catch (e) {
+  window.api.printReady(false);
+}
+</script>
+</body>
+</html>
