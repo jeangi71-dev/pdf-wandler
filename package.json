@@ -1,0 +1,48 @@
+{
+  "name": "pdf-wandler",
+  "productName": "PDF Wandler",
+  "version": "1.0.0",
+  "description": "Wandelt Excel, Word, PowerPoint, Bilder und Texte originalgetreu in PDF um.",
+  "author": "PDF Wandler",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icon": "electron tools/make-icon.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "ch.pdfwandler.app",
+    "productName": "PDF Wandler",
+    "directories": { "output": "dist" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "node_modules/**",
+      "!node_modules/pdfjs-dist/legacy/**",
+      "!node_modules/pdfjs-dist/web/**",
+      "!node_modules/pdfjs-dist/image_decoders/**",
+      "!**/*.map"
+    ],
+    "extraResources": ["worker.ps1"],
+    "publish": [{ "provider": "github", "owner": "jeangi71-dev", "repo": "pdf-wandler" }],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "installerLanguages": ["de_DE"],
+      "language": "1031",
+      "shortcutName": "PDF Wandler",
+      "createDesktopShortcut": true,
+      "artifactName": "PDF-Wandler-Setup-${version}.exe"
+    }
+  }
+}
