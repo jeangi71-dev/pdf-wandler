@@ -1,4 +1,4 @@
-# PDF Wandler
+# Nicole wandelt um (Projektordner pdf-wandler)
 
 Windows-Programm (Electron), das Excel, Word, PowerPoint, Bilder, Text und Webseiten-Dateien originalgetreu in PDF umwandelt.
 
@@ -8,6 +8,9 @@ Windows-Programm (Electron), das Excel, Word, PowerPoint, Bilder, Text und Webse
 - Bilder, Text und HTML druckt ein unsichtbares Fenster (`printToPDF`), Zusammenfügen macht `pdf-lib`, die Vorschau zeichnet `pdfjs-dist`.
 - Jede hinzugefügte Datei wird sofort im Hintergrund in einen Zwischenordner umgewandelt (Vorschau = echtes Ergebnis); der rote Knopf speichert nur noch.
 - Oberfläche auf Deutsch, hell und dunkel nach Windows-Einstellung; Aufbau wie die abgenommene Vorschau (Liste links, Vorschau rechts, roter Knopf unten).
-- Updates: `electron-updater` mit GitHub-Veröffentlichungen (jeangi71-dev/pdf-wandler). Neue Version: `version` in package.json erhöhen, `npm run dist`, dann `PDF-Wandler-Setup-x.y.z.exe`, die `.blockmap` und `latest.yml` aus `dist\` als Veröffentlichung `vx.y.z` hochladen. Die App lädt sie beim Start und installiert beim Schliessen.
+- Updates: `electron-updater` mit GitHub-Veröffentlichungen (jeangi71-dev/pdf-wandler). Neue Version: `version` in package.json erhöhen, `npm run dist`, dann `Nicole-wandelt-um-Setup-x.y.z.exe`, die `.blockmap` und `latest.yml` aus `dist\` als Veröffentlichung `vx.y.z` hochladen. Die App lädt sie beim Start und installiert beim Schliessen.
 - Prüfen: `powershell -File tools\make-testfiles.ps1` erzeugt Testdateien in `test-out\`; Start mit `--test-shot=<bild.png> --test-save=1 <dateien>` wandelt um, speichert ein Bildschirmfoto und beendet sich.
-- Symbol: `powershell -File tools\make-icon.ps1`.
+- Name der App: «Nicole wandelt um» (Kundin heisst Nicole), Logo E = `build\logo.svg` (Excel/Word/PowerPoint → PDF). `powershell -File tools\make-icon.ps1` erzeugt daraus Symbol, Kopf-Logo und das Seitenbild der Installation.
+- Installation (29.11.2026): persönlich für Nicole in `build\installer.nsh` – «Hallo Nicole!», Knöpfe «Okay, los»/«Abbrechen», «Nicole zieht ein …» mit ruhigen Zeilen (nicht jede Zeile mit Nicole beginnen, nichts Albernes wie «Funken polieren» – Kundenwunsch), Schluss «Geschafft, Nicole!». Keine Fragen: immer nur für den angemeldeten Benutzer, fester Ordner, Desktop-Symbol automatisch. An die Taskleiste anheften kann Windows nicht automatisch – nur Hinweis im Schlusstext. `tools\test-install.ps1` spielt die Installation durch und fotografiert die Schritte.
+- Animation beim Umwandeln (renderer, Klasse `.scene`): Blatt wird ruckweise eingezogen, Maschine ruckelt und sprüht Funken, PDF kommt unten heraus (Kundenwunsch).
+- Bilder von HTML-Dateien für Prüfungen: `electron tools\shot.js <html> <png> <breite> <höhe>` (zeichnet unsichtbar; `capturePage` hängt bei gesperrtem Bildschirm).

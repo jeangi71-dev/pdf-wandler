@@ -32,7 +32,24 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
   $offset += $pngs[$i].Length
 }
 foreach ($p in $pngs) { $w.Write([byte[]]$p) }
-$w.Flush(); $src.Dispose()
+$w.Flush()
+
+# Seitenbild für das Installationsfenster (164 x 314, BMP)
+$side = New-Object System.Drawing.Bitmap 164, 314, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+$g = [System.Drawing.Graphics]::FromImage($side)
+$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.TextRenderingHint = 'AntiAliasGridFit'
+$rect = New-Object System.Drawing.Rectangle 0, 0, 164, 314
+$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, ([System.Drawing.Color]::FromArgb(255, 122, 89)), ([System.Drawing.Color]::FromArgb(216, 27, 96)), 60.0
+$g.FillRectangle($brush, $rect)
+$g.DrawImage($src, 27, 58, 110, 110)
+$fmt = New-Object System.Drawing.StringFormat; $fmt.Alignment = 'Center'
+$f1 = New-Object System.Drawing.Font 'Segoe UI', 17, ([System.Drawing.FontStyle]::Bold)
+$f2 = New-Object System.Drawing.Font 'Segoe UI', 12
+$g.DrawString('Nicole', $f1, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, 184, 164, 34), $fmt)
+$g.DrawString('wandelt um', $f2, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, 216, 164, 26), $fmt)
+$g.Dispose()
+$side.Save((Join-Path $root 'build\sidebar.bmp'), [System.Drawing.Imaging.ImageFormat]::Bmp); $side.Dispose()
+$src.Dispose()
 [System.IO.File]::WriteAllBytes((Join-Path $root 'build\icon.ico'), $ms.ToArray())
 [System.IO.File]::WriteAllBytes((Join-Path $root 'build\icon.png'), [byte[]]$pngs[0])
 [System.IO.File]::WriteAllBytes((Join-Path $root 'renderer\logo.png'), [byte[]]$pngs[1])

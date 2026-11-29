@@ -37,7 +37,12 @@
     "publish": [{ "provider": "github", "owner": "jeangi71-dev", "repo": "pdf-wandler" }],
     "win": { "target": "nsis", "icon": "build/icon.ico" },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": false,
+      "include": "build/installer.nsh",
+      "installerSidebar": "build/sidebar.bmp",
+      "uninstallerSidebar": "build/sidebar.bmp",
+      "runAfterFinish": true,
       "perMachine": false,
       "installerLanguages": ["de_DE"],
       "language": "1031",
