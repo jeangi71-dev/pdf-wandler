@@ -6,7 +6,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LETTER = { excel: 'X', word: 'W', ppt: 'P', image: '▣', text: 'T', html: '‹›', pdf: 'PDF' };
-const baseName = (p) => p.split(/[\\/]/).pop();
+const SPARKS = [[-78, -50, 0], [-96, -6, 0.1], [-70, 40, 0.22], [78, -50, 0.05], [98, -4, 0.16], [72, 42, 0.28], [-28, -70, 0.12], [30, -72, 0.2], [-100, 22, 0.3], [102, 20, 0.34]];
+const baseName =(p) => p.split(/[\\/]/).pop();
 
 let items = [];
 let selId = null;
@@ -161,6 +162,7 @@ async function showPreview() {
     hint(`<div class="scene" aria-hidden="true">
       <div class="sheet in ${it.kind}"><b>${LETTER[it.kind]}</b><i></i><i></i><i></i></div>
       <div class="machine"><span class="slot"></span><span class="lamp"></span><span class="gear">✦</span><span class="slot low"></span></div>
+      ${SPARKS.map(([x, y, d], i) => `<span class="spark${i % 2 ? ' dot' : ''}" style="--x:${x}px;--y:${y}px;animation-delay:${d}s">${i % 2 ? '' : '✦'}</span>`).join('')}
       <div class="sheet out"><i></i><i></i><b>PDF</b></div>
     </div>Wird in PDF umgewandelt …`);
     return;

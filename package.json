@@ -1,16 +1,17 @@
 {
   "name": "pdf-wandler",
-  "productName": "PDF Wandler",
+  "productName": "Nicole wandelt um",
   "version": "1.0.0",
   "description": "Wandelt Excel, Word, PowerPoint, Bilder und Texte originalgetreu in PDF um.",
-  "author": "PDF Wandler",
+  "author": "Nicole wandelt um",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "icon": "electron tools/make-icon.js",
+    "icon": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/make-icon.ps1",
     "dist": "electron-builder --win nsis"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   },
@@ -20,7 +21,7 @@
   },
   "build": {
     "appId": "ch.pdfwandler.app",
-    "productName": "PDF Wandler",
+    "productName": "Nicole wandelt um",
     "directories": { "output": "dist" },
     "files": [
       "main.js",
@@ -40,9 +41,9 @@
       "perMachine": false,
       "installerLanguages": ["de_DE"],
       "language": "1031",
-      "shortcutName": "PDF Wandler",
+      "shortcutName": "Nicole wandelt um",
       "createDesktopShortcut": true,
-      "artifactName": "PDF-Wandler-Setup-${version}.exe"
+      "artifactName": "Nicole-wandelt-um-Setup-${version}.exe"
     }
   }
 }

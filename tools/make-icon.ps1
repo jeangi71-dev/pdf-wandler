@@ -1,38 +1,26 @@
-# Erzeugt build\icon.ico und build\icon.png (rotes Quadrat, weisses Blatt, Haken).
+# Erzeugt aus build\logo.svg das Programmsymbol: build\icon.ico, build\icon.png und renderer\logo.png.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$out = Join-Path (Split-Path $PSScriptRoot -Parent) 'build'
-New-Item -ItemType Directory -Force $out | Out-Null
+$root = Split-Path $PSScriptRoot -Parent
+$big = Join-Path $root 'build\icon-gross.png'
+$p = Start-Process (Join-Path $root 'node_modules\electron\dist\electron.exe') -ArgumentList 'tools\shot.js', 'build\icon.html', 'build\icon-gross.png', '512', '512', 'transparent' -WorkingDirectory $root -PassThru
+if (-not $p.WaitForExit(40000)) { Stop-Process -Id $p.Id -Force; throw 'Zeichnen hat zu lange gedauert.' }
+if (-not (Test-Path $big)) { throw 'Kein Bild erzeugt.' }
+$src = [System.Drawing.Image]::FromFile($big)
 
-function New-IconPng([int]$s) {
+function Get-Png([int]$s) {
   $bmp = New-Object System.Drawing.Bitmap $s, $s
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.SmoothingMode = 'AntiAlias'; $g.Clear([System.Drawing.Color]::Transparent)
-  $k = $s / 256.0
-  $p = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $r = 56 * $k; $a = 8 * $k; $b = 240 * $k; $d = 2 * $r
-  $p.AddArc($a, $a, $d, $d, 180, 90); $p.AddArc($a + $b - $d, $a, $d, $d, 270, 90)
-  $p.AddArc($a + $b - $d, $a + $b - $d, $d, $d, 0, 90); $p.AddArc($a, $a + $b - $d, $d, $d, 90, 90); $p.CloseFigure()
-  $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(229, 72, 77))), $p)
-  $page = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $pts = @(76, 60, 150, 52, 180, 82, 180, 196, 172, 204, 84, 204, 76, 196)
-  $poly = @(); for ($i = 0; $i -lt $pts.Count; $i += 2) { $poly += New-Object System.Drawing.PointF (($pts[$i] * $k), ($pts[$i + 1] * $k)) }
-  $poly[0] = New-Object System.Drawing.PointF ((76 * $k), (60 * $k))
-  $page.AddPolygon([System.Drawing.PointF[]]@((New-Object System.Drawing.PointF ((76 * $k), (52 * $k)))) + $poly[1..6])
-  $g.FillPath([System.Drawing.Brushes]::White, $page)
-  $fold = [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF ((150 * $k), (52 * $k))), (New-Object System.Drawing.PointF ((150 * $k), (82 * $k))), (New-Object System.Drawing.PointF ((180 * $k), (82 * $k))))
-  $g.FillPolygon((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(245, 181, 183))), $fold)
-  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(229, 72, 77)), (15 * $k)
-  $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
-  $g.DrawLines($pen, [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF ((102 * $k), (142 * $k))), (New-Object System.Drawing.PointF ((120 * $k), (160 * $k))), (New-Object System.Drawing.PointF ((156 * $k), (122 * $k)))))
-  $g.Dispose()
+  $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'; $g.CompositingQuality = 'HighQuality'
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $g.DrawImage($src, 0, 0, $s, $s); $g.Dispose()
   $ms = New-Object System.IO.MemoryStream
   $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
   return , $ms.ToArray()
 }
 
-$sizes = 256, 64, 48, 32, 16
-$pngs = $sizes | ForEach-Object { , (New-IconPng $_) }
+$sizes = 256, 128, 64, 48, 32, 24, 16
+$pngs = $sizes | ForEach-Object { , (Get-Png $_) }
 $ms = New-Object System.IO.MemoryStream
 $w = New-Object System.IO.BinaryWriter $ms
 $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count)
@@ -44,7 +32,9 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
   $offset += $pngs[$i].Length
 }
 foreach ($p in $pngs) { $w.Write([byte[]]$p) }
-$w.Flush()
-[System.IO.File]::WriteAllBytes((Join-Path $out 'icon.ico'), $ms.ToArray())
-[System.IO.File]::WriteAllBytes((Join-Path $out 'icon.png'), [byte[]]$pngs[0])
+$w.Flush(); $src.Dispose()
+[System.IO.File]::WriteAllBytes((Join-Path $root 'build\icon.ico'), $ms.ToArray())
+[System.IO.File]::WriteAllBytes((Join-Path $root 'build\icon.png'), [byte[]]$pngs[0])
+[System.IO.File]::WriteAllBytes((Join-Path $root 'renderer\logo.png'), [byte[]]$pngs[1])
+Remove-Item $big -Confirm:$false
 'Symbol erstellt'
