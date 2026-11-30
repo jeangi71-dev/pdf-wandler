@@ -409,6 +409,7 @@ const flag = (name) => { const a = process.argv.find((x) => x.startsWith(`--${na
 let autoUpdater = null;
 let updateReady = false;
 let restartAfterUpdate = false;
+let updateVersion = flag('test-update');
 function setupUpdates() {
   if (!app.isPackaged) return;
   try {
@@ -418,6 +419,7 @@ function setupUpdates() {
     autoUpdater.on('error', () => {});
     autoUpdater.on('update-downloaded', (info) => {
       updateReady = true;
+      updateVersion = info.version;
       if (win) win.webContents.send('update-ready', info.version);
     });
     const check = () => autoUpdater.checkForUpdates().catch(() => {});
@@ -569,6 +571,7 @@ if (!testMode && !app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('version', () => app.getVersion());
     ipcMain.handle('install-update', () => { restartAfterUpdate = true; app.quit(); });
+    ipcMain.handle('update-version', () => updateVersion);
 
     cleanOldOffice();
     createWindow();

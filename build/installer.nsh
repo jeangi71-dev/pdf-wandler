@@ -7,7 +7,17 @@ Var pid
   StrCpy $isForceCurrentInstall "1"
 !macroend
 
+; Aktualisierung: Das Programm ruft die Installation unsichtbar auf (/S). Unsichtbar wusste aber niemand,
+; dass gerade rund eine Minute lang etwas läuft – wer das Programm zu früh wieder öffnete, brach sie ab.
+; Darum zeigt die Aktualisierung immer ein Fenster mit Fortschritt.
+!macro customInit
+  ${if} ${isUpdated}
+    SetSilent normal
+  ${endif}
+!macroend
+
 !macro customWelcomePage
+  !insertmacro skipPageIfUpdated
   !define MUI_WELCOMEPAGE_TITLE "Hallo Nicole!"
   !define MUI_WELCOMEPAGE_TEXT "Gleich zieht deine eigene PDF-Maschine auf deinen Computer ein.$\r$\n$\r$\nDu musst nichts einstellen. Einmal drücken, kurz zurücklehnen, fertig."
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW nicoleWelcomeShow
@@ -26,6 +36,10 @@ Var pid
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW nicoleInstShow
   Function nicoleInstShow
     SetDetailsView show
+    ${if} ${isUpdated}
+      !insertmacro MUI_HEADER_TEXT "Die neue Version wird eingerichtet …" "Das dauert etwa eine Minute. Das Fenster schliesst sich von selbst."
+      BringToFront
+    ${endif}
   FunctionEnd
 !macroend
 
@@ -70,10 +84,15 @@ Var pid
   !insertmacro nicoleMenu ".txt"
   ${IfNot} ${Silent}
     SetDetailsPrint both
-    DetailPrint "Das Symbol kommt auf den Desktop …"
-    Sleep 900
-    DetailPrint "Alles bereit. Viel Freude damit, Nicole!"
-    Sleep 700
+    ${if} ${isUpdated}
+      DetailPrint "Fertig. Die neue Version ist eingerichtet."
+      Sleep 900
+    ${else}
+      DetailPrint "Das Symbol kommt auf den Desktop …"
+      Sleep 900
+      DetailPrint "Alles bereit. Viel Freude damit, Nicole!"
+      Sleep 700
+    ${endif}
   ${EndIf}
 !macroend
 
@@ -86,6 +105,18 @@ Var pid
     ${endif}
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   FunctionEnd
+  ; Nach einer Aktualisierung keine Schlussseite: Fenster zu, und das Programm öffnet sich wieder,
+  ; wenn «Jetzt aktualisieren» gedrückt wurde (--force-run). Wurde es nur geschlossen, bleibt es zu.
+  Function nicoleFinishPre
+    ${if} ${isUpdated}
+      ${if} ${isForceRun}
+        HideWindow
+        Call StartApp
+      ${endif}
+      Quit
+    ${endif}
+  FunctionEnd
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE nicoleFinishPre
   !define MUI_FINISHPAGE_TITLE "Geschafft, Nicole!"
   !define MUI_FINISHPAGE_TEXT "Deine PDF-Maschine steht bereit, das Symbol liegt auf dem Desktop.$\r$\n$\r$\nFür die Taskleiste: Rechtsklick auf das laufende Programm, dann «An Taskleiste anheften»."
   !define MUI_FINISHPAGE_RUN

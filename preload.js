@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   applyEdits: (file, edit) => ipcRenderer.invoke('apply-edits', file, edit),
   version: () => ipcRenderer.invoke('version'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
+  updateVersion: () => ipcRenderer.invoke('update-version'),
   onUpdateReady: (fn) => ipcRenderer.on('update-ready', (_e, v) => fn(v)),
   onAddPaths: (fn) => ipcRenderer.on('add-paths', (_e, paths, auto) => fn(paths, auto)),
 });

@@ -534,7 +534,28 @@ let resizeTimer = null;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (!panel) showPreview(); }, 150); });
 
 api.onAddPaths(addPaths);
-api.onUpdateReady((v) => toast(`Version ${v} ist bereit und wird beim Schliessen installiert.`, [['Jetzt neu starten', () => api.installUpdate()]]));
+// Neue Version: Der Hinweis bleibt stehen, bis man sich entschieden hat, und sagt genau, was zu tun ist.
+let updateShown = false;
+function showUpdate(v) {
+  if (!v || updateShown) return;
+  updateShown = true;
+  const el = $('#update');
+  $('#updateTitle').textContent = `Die neue Version ${v} ist da`;
+  el.hidden = false;
+  $('#updateNow').onclick = () => {
+    $('#updateNow').disabled = true;
+    $('#updateLater').hidden = true;
+    $('#updateTitle').textContent = 'Einen Moment …';
+    $('#updateText').textContent = 'Das Programm schliesst sich und öffnet sich in etwa einer Minute von selbst wieder.';
+    api.installUpdate();
+  };
+  $('#updateLater').onclick = () => {
+    el.hidden = true;
+    toast('In Ordnung. Die neue Version wird eingerichtet, sobald du das Programm schliesst.');
+  };
+}
+api.onUpdateReady(showUpdate);
+api.updateVersion().then(showUpdate);
 api.version().then((v) => { $('#version').textContent = 'Version ' + v; });
 (async () => {
   settings = Object.assign(settings, await api.getSettings());
