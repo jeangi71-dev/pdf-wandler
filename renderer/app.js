@@ -31,8 +31,8 @@ async function addPaths(paths, auto) {
     if (items.some((i) => i.path === f.path)) continue;
     items.push({
       id: ++seq, path: f.path, name: f.name, kind: f.kind, status: 'queued', auto: !!auto,
-      opts: { activeOnly: false, fitWidth: false, small: false },
-      edit: { pages: null, stamp: '', password: '' },
+      opts: { activeOnly: false, fitWidth: false, small: false, sheetNames: null },
+      edit: { pages: null, stamp: '', password: '', texts: [] },
     });
     added++;
   }
@@ -60,9 +60,15 @@ async function pump() {
       if (!items.includes(it)) continue;
       if (JSON.stringify(it.opts) !== key) { it.status = 'queued'; continue; }
       if (r.ok) {
-        Object.assign(it, { status: 'ready', pdf: r.pdf, pages: r.pages, basePages: r.pages, bytes: r.bytes, mtime: r.mtime, sheets: r.sheets || 0, error: null, view: null, thumbs: null });
+        // Textänderungen gelten nur für genau dieses PDF: nach einer Änderung am Original oder an den Blättern stimmen die Stellen nicht mehr.
+        const same = it.textFor === r.pdf || (it.textMtime === r.mtime && it.textPages === r.pages && it.textSheets === JSON.stringify(it.opts.sheetNames));
+        const lost = !same && it.edit.texts.length;
+        if (!same) it.edit.texts = [];
+        Object.assign(it, { status: 'ready', pdf: r.pdf, pages: r.pages, basePages: r.pages, bytes: r.bytes, mtime: r.mtime, sheets: r.sheets || 0, sheetNames: r.sheetNames || [], error: null, view: null, thumbs: null });
+        Object.assign(it, { textFor: r.pdf, textMtime: r.mtime, textPages: r.pages, textSheets: JSON.stringify(it.opts.sheetNames) });
         it.edit.pages = null;
-        if (it.edit.stamp) await refreshView(it, true);
+        if (it.edit.stamp || it.edit.texts.length) await refreshView(it, true);
+        if (lost) toast('Die Datei wurde neu umgewandelt – die Textänderungen im PDF sind dabei entfallen.');
       } else Object.assign(it, { status: 'error', pdf: null, view: null, error: r.error });
       render();
       if (it.id === selId) showPreview();
@@ -71,13 +77,13 @@ async function pump() {
   const auto = items.filter((i) => i.auto && i.status === 'ready');
   if (auto.length && !saving) { auto.forEach((i) => { i.auto = false; }); saveItems(auto, false); }
 }
-const isIdle = () => !pumping && !saving && !acting && !items.some((i) => i.status === 'queued' || i.status === 'working');
+const isIdle = () => !pumping && !saving && !acting && !(pick && pick.loading) && !items.some((i) => i.status === 'queued' || i.status === 'working');
 window.__idle = isIdle;
 window.__items = () => items.map((i) => ({ name: i.name, kind: i.kind, status: i.status, pages: i.pages, sheets: i.sheets, bytes: i.bytes, error: i.error || i.saveError || '' }));
 
 // Bearbeitetes PDF (Seiten, Stempel) fuer Vorschau und Druck neu erstellen.
 async function refreshView(it, quiet) {
-  const r = await api.applyEdits(it.pdf, { pages: it.edit.pages, stamp: it.edit.stamp });
+  const r = await api.applyEdits(it.pdf, { pages: it.edit.pages, stamp: it.edit.stamp, texts: it.edit.texts });
   it.view = r.ok && r.pdf !== it.pdf ? r.pdf : null;
   it.pages = it.edit.pages ? it.edit.pages.length : it.basePages;
   if (it.status === 'saved') it.status = 'ready';
@@ -85,8 +91,8 @@ async function refreshView(it, quiet) {
 }
 
 // ---------- Speichern ----------
-async function convertAll() {
-  if (saving || !items.length) return;
+async function convertAll(direct) {
+  if (saving || pick || ted || !items.length) return;
   saving = true;
   render();
   while (pumping || items.some((i) => i.status === 'queued' || i.status === 'working')) await sleep(120);
@@ -98,14 +104,16 @@ async function convertAll() {
     toast(items.some((i) => i.status === 'saved') ? 'Alles ist bereits gespeichert.' : 'Keine Datei konnte umgewandelt werden.');
     return;
   }
+  // Zusammenfügen: zuerst alle Seiten zeigen, damit man auswählen kann, was ins PDF kommt.
+  if (merge && direct !== true) { saving = false; render(); openPick(todo); return; }
   await saveItems(todo, merge);
 }
-async function saveItems(todo, merge) {
+async function saveItems(todo, merge, chosen) {
   saving = true;
   render();
-  const r = await api.save({ items: todo.map((i) => ({ id: i.id, src: i.path, pdf: i.pdf, kind: i.kind, edit: i.edit })), merge, outDir: settings.outDir });
+  const r = await api.save({ items: todo.map((i) => ({ id: i.id, src: i.path, pdf: i.pdf, kind: i.kind, edit: i.edit })), merge, outDir: settings.outDir, pick: chosen });
   saving = false;
-  if (r.canceled) { render(); return; }
+  if (r.canceled) { render(); return r; }
   let failed = 0;
   for (const res of r.results) {
     const it = items.find((i) => i.id === res.id);
@@ -118,8 +126,158 @@ async function saveItems(todo, merge) {
   else if (files.length === 1) toast(`Gespeichert: ${baseName(files[0])}`, [['Öffnen', () => api.open(files[0])], ['Ordner zeigen', () => api.reveal(files[0])]]);
   else if (files.length) toast(`${files.length} PDFs gespeichert.`, [['Ordner zeigen', () => api.reveal(files[0])]]);
   else toast('Diese Dateien sind bereits PDFs.');
+  return r;
 }
-window.__convertAll = convertAll;
+window.__convertAll = () => convertAll(true);
+
+// ---------- Seitenübersicht vor dem Zusammenfügen ----------
+// Alle Seiten aller Dateien als kleine Blätter: herausnehmen, zurückholen, umsortieren, gross ansehen.
+let pick = null;
+let pickToken = 0;
+async function openPick(todo) {
+  const tok = ++pickToken;
+  pick = { list: [], docs: new Map(), todo, loading: true, zoom: -1 };
+  $('#pick').hidden = false;
+  $('#zoom').hidden = true;
+  $('#pickOk').disabled = true;
+  $('#pickOk').textContent = 'Seiten übernehmen';
+  $('#pickCount').textContent = '';
+  const body = $('#pickBody');
+  body.innerHTML = '<div class="hint"><div class="spin"></div><span id="pickLoad">Seiten werden geladen …</span></div>';
+  const total = todo.reduce((n, it) => n + (it.pages || 0), 0);
+  let done = 0;
+  try {
+    for (const it of todo) {
+      const doc = await pdfjsLib.getDocument({ data: await api.readPdf(it.view || it.pdf) }).promise;
+      if (tok !== pickToken) { closeDoc(doc); return; }
+      pick.docs.set(it.id, doc);
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: 260 / Math.max(base.width, base.height) });
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        if (tok !== pickToken) return;
+        pick.list.push({ id: it.id, page: n - 1, off: false, thumb: c.toDataURL('image/jpeg', 0.8) });
+        done++;
+        const el = $('#pickLoad');
+        if (el) el.textContent = `Seiten werden geladen … ${done} von ${Math.max(total, done)}`;
+      }
+    }
+  } catch (e) {
+    if (tok === pickToken) { closePick(); toast('Die Seiten konnten nicht angezeigt werden.'); }
+    return;
+  }
+  pick.loading = false;
+  drawPick();
+}
+function closePick() {
+  pickToken++;
+  if (pick) for (const d of pick.docs.values()) closeDoc(d);
+  pick = null;
+  $('#pick').hidden = true;
+  $('#zoom').hidden = true;
+}
+function drawPick() {
+  const { list } = pick;
+  const body = $('#pickBody');
+  const top = body.scrollTop;
+  const on = list.filter((p) => !p.off).length;
+  const files = new Set(list.filter((p) => !p.off).map((p) => p.id)).size;
+  $('#pickCount').textContent = `${on} von ${list.length} Seiten · ${files} ${files === 1 ? 'Datei' : 'Dateien'}`;
+  $('#pickOk').disabled = !on || saving;
+  $('#pickOk').textContent = on === 1 ? 'Diese Seite übernehmen' : `Diese ${on} Seiten übernehmen`;
+  $('#pickAll').hidden = on === list.length;
+  let html = '';
+  let last = null;
+  let nr = 0;
+  list.forEach((p, i) => {
+    if (p.id !== last) {
+      const it = items.find((x) => x.id === p.id) || { kind: 'pdf', name: '' };
+      html += `<div class="pickfile"><span class="ficon ${it.kind}">${LETTER[it.kind]}</span>${esc(it.name)}</div>`;
+      last = p.id;
+    }
+    if (!p.off) nr++;
+    html += `<div class="pthumb${p.off ? ' off' : ''}" draggable="true" data-i="${i}">
+      <div class="pbox"><img src="${p.thumb}" draggable="false"></div>
+      <button class="px" type="button" title="${p.off ? 'Seite wieder aufnehmen' : 'Seite herausnehmen'}">${p.off ? '↩' : '✕'}</button>
+      <span class="pn">${p.off ? 'herausgenommen' : 'Seite ' + nr}</span></div>`;
+  });
+  body.innerHTML = html;
+  body.scrollTop = top;
+  body.querySelectorAll('.pthumb').forEach((el) => {
+    const i = Number(el.dataset.i);
+    el.querySelector('.px').onclick = (e) => { e.stopPropagation(); list[i].off = !list[i].off; drawPick(); };
+    el.ondblclick = () => zoomPick(i);
+    el.ondragstart = (e) => { e.dataTransfer.setData('text/x-blatt', String(i)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('drag'); };
+    el.ondragend = () => el.classList.remove('drag');
+    el.ondragover = (e) => { if ([...e.dataTransfer.types].includes('text/x-blatt')) { e.preventDefault(); el.classList.add('over'); } };
+    el.ondragleave = () => el.classList.remove('over');
+    el.ondrop = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const from = Number(e.dataTransfer.getData('text/x-blatt'));
+      if (Number.isNaN(from) || from === i) return;
+      const [moved] = list.splice(from, 1);
+      list.splice(i, 0, moved);
+      drawPick();
+    };
+  });
+}
+// Eine Seite gross zum Lesen; mit den Pfeilen blättert man durch alle Seiten der Übersicht.
+async function zoomPick(i) {
+  if (!pick || pick.loading || i < 0 || i >= pick.list.length) return;
+  pick.zoom = i;
+  const p = pick.list[i];
+  const it = items.find((x) => x.id === p.id) || { name: '' };
+  $('#zoom').hidden = false;
+  $('#zoomTitle').textContent = `${it.name} · Seite ${p.page + 1}`;
+  $('#zoomPrev').disabled = i === 0;
+  $('#zoomNext').disabled = i === pick.list.length - 1;
+  $('#zoomToggle').textContent = p.off ? 'Wieder aufnehmen' : 'Seite herausnehmen';
+  const stage = $('#zoomStage');
+  try {
+    const page = await pick.docs.get(p.id).getPage(p.page + 1);
+    if (!pick || pick.zoom !== i) return;
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.max(0.2, Math.min((stage.clientWidth - 60) / base.width, 2.2));
+    const dpr = window.devicePixelRatio || 1;
+    const vp = page.getViewport({ scale: scale * dpr });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+    canvas.style.width = Math.floor(vp.width / dpr) + 'px';
+    canvas.classList.toggle('off', p.off);
+    await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    if (!pick || pick.zoom !== i) return;
+    stage.replaceChildren(canvas);
+    stage.scrollTop = 0;
+  } catch (e) { stage.innerHTML = '<div class="hint err">Diese Seite konnte nicht angezeigt werden.</div>'; }
+}
+function closeZoom() { if (pick) pick.zoom = -1; $('#zoom').hidden = true; if (pick && !pick.loading) drawPick(); }
+$('#zoomClose').onclick = closeZoom;
+$('#zoomStage').ondblclick = closeZoom;
+$('#zoomPrev').onclick = () => zoomPick(pick.zoom - 1);
+$('#zoomNext').onclick = () => zoomPick(pick.zoom + 1);
+$('#zoomToggle').onclick = () => { const p = pick.list[pick.zoom]; p.off = !p.off; zoomPick(pick.zoom); };
+$('#pickClose').onclick = $('#pickCancel').onclick = closePick;
+$('#pickAll').onclick = () => { pick.list.forEach((p) => { p.off = false; }); drawPick(); };
+$('#pickOk').onclick = async () => {
+  if (!pick || pick.loading || saving) return;
+  const chosen = pick.list.filter((p) => !p.off).map((p) => ({ id: p.id, page: p.page }));
+  if (!chosen.length) return;
+  $('#pickOk').disabled = true;
+  const r = await saveItems(pick.todo, true, chosen);
+  if (r && r.canceled) { if (pick) drawPick(); return; }
+  closePick();
+};
+window.__pick = () => pick && { loading: pick.loading, list: pick.list.map((p) => ({ id: p.id, page: p.page, off: p.off })) };
+window.__pickDo = (what, i) => {
+  if (what === 'toggle') { pick.list[i].off = !pick.list[i].off; drawPick(); }
+  else if (what === 'zoom') return zoomPick(i);
+  else if (what === 'move') { const [m] = pick.list.splice(i[0], 1); pick.list.splice(i[1], 0, m); drawPick(); }
+  else if (what === 'ok') return $('#pickOk').onclick();
+};
+window.__openPick = () => convertAll();
 
 // ---------- Anzeige ----------
 function subText(it) {
@@ -159,12 +317,12 @@ function render() {
   const sel = current();
   const has = !!(sel && sel.pdf);
   if (!has && panel) panel = null;
-  $('#actions').hidden = !has;
-  $('#tools').hidden = !has;
+  $('#toolbox').hidden = !has;
   for (const b of document.querySelectorAll('#actions button')) b.disabled = !!acting;
   if (has) {
     const e = sel.edit;
     const set = (id, on, label) => { const b = $(id); b.classList.toggle('on', !!on); b.querySelector('span').textContent = label; };
+    set('#tText', e.texts.length, e.texts.length ? 'Text geändert ✓' : 'Ändern');
     set('#tPages', e.pages || panel === 'pages', e.pages ? 'Seiten ✓' : 'Seiten');
     set('#tStamp', e.stamp || panel === 'stamp', e.stamp ? `Stempel: ${e.stamp}` : 'Stempel');
     set('#tPass', e.password || panel === 'pass', e.password ? 'Geschützt ✓' : 'Passwort');
@@ -175,9 +333,14 @@ function render() {
   const excel = sel && sel.kind === 'excel' && !panel;
   $('#opts').hidden = !excel;
   if (excel) {
-    $('#optAll').checked = !sel.opts.activeOnly;
-    $('#optActive').checked = sel.opts.activeOnly;
     $('#optFit').checked = sel.opts.fitWidth;
+    const names = sel.sheetNames || [];
+    $('#sheetBox').hidden = names.length < 2;
+    if (names.length > 1) {
+      const on = sel.opts.sheetNames;
+      $('#sheetAll').hidden = !on;
+      $('#sheetList').innerHTML = names.map((n, i) => `<label title="${esc(n)}"><input type="checkbox" data-sheet="${i}" ${!on || on.includes(n) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('');
+    }
   }
 
   $('#dest').textContent = settings.outDir || 'Gleicher Ordner wie Original';
@@ -396,6 +559,242 @@ function drawPages(it) {
   $('#pagesDone').onclick = () => { panel = null; render(); showPreview(); };
 }
 
+// ---------- Text im PDF ändern: Text anklicken und neu schreiben, leere Stelle anklicken und Text hinzufügen ----------
+// Der alte Text wird in der Hintergrundfarbe abgedeckt, der neue an derselben Stelle geschrieben (applyEdits im Hauptprozess).
+let ted = null;
+const near = (a, b) => Math.abs(a - b) < 0.6;
+function groupLines(tc, page) {
+  const out = [];
+  let cur = null;
+  for (const item of tc.items) {
+    if (!item.str || !item.transform) continue;
+    const [a, b, c, d, e, f] = item.transform;
+    if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0) { cur = null; continue; }
+    const size = Math.abs(d) || item.height || 10;
+    if (!item.str.trim()) { if (cur) cur.gap = true; continue; }
+    const gap = cur ? e - (cur.x + cur.w) : 0;
+    if (cur && cur.font === item.fontName && Math.abs(f - cur.y) < 0.5 && gap > -1.5 && gap < size * 0.7) {
+      if ((cur.gap || gap > size * 0.18) && !cur.text.endsWith(' ') && !item.str.startsWith(' ')) cur.text += ' ';
+      cur.text += item.str; cur.w = e + item.width - cur.x; cur.gap = false;
+    } else {
+      let name = '';
+      let serifFont = false;
+      try { const fo = page.commonObjs.get(item.fontName) || {}; name = String(fo.name || ''); serifFont = !!fo.isSerifFont; } catch {}
+      const fam = String((tc.styles[item.fontName] || {}).fontFamily || '');
+      cur = { x: e, y: f, w: item.width, size, text: item.str, font: item.fontName, gap: false,
+        bold: /bold|black|heavy|semib|demi/i.test(name), serif: serifFont || (/serif/i.test(fam) && !/sans/i.test(fam)) || /times|georgia|cambria|garamond|palatino/i.test(name) };
+      out.push(cur);
+    }
+  }
+  out.forEach((l) => { l.text = l.text.replace(/\s+$/, ''); });
+  return out.filter((l) => l.text && l.w > 0);
+}
+// Kasten eines Textes in Bildschirmpunkten.
+function tedBox(t) {
+  const vp = ted.vp;
+  const [x1, y1] = vp.convertToViewportPoint(t.x, t.y - t.size * 0.24);
+  const [x2, y2] = vp.convertToViewportPoint(t.x + Math.max(t.w, 0), t.y + t.size * 0.94);
+  return { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+}
+// Hintergrund- und Schriftfarbe an der Stelle aus dem gezeichneten Bild lesen.
+function tedColors(box) {
+  const k = ted.dpr, cv = ted.canvas;
+  const x = Math.max(0, Math.floor(box.left * k)), y = Math.max(0, Math.floor(box.top * k));
+  const w = Math.max(2, Math.min(cv.width - x, Math.ceil(box.width * k))), h = Math.max(2, Math.min(cv.height - y, Math.ceil(box.height * k)));
+  let d;
+  try { d = cv.getContext('2d').getImageData(x, y, w, h).data; } catch { return { bg: [255, 255, 255], fg: [0, 0, 0] }; }
+  const groups = new Map();
+  const edge = (i) => {
+    const key = (d[i] >> 3) + ',' + (d[i + 1] >> 3) + ',' + (d[i + 2] >> 3);
+    const g = groups.get(key) || [0, 0, 0, 0];
+    g[0] += d[i]; g[1] += d[i + 1]; g[2] += d[i + 2]; g[3]++;
+    groups.set(key, g);
+  };
+  for (let px = 0; px < w; px++) { edge(px * 4); edge(((h - 1) * w + px) * 4); }
+  for (let py = 0; py < h; py++) { edge(py * w * 4); edge((py * w + w - 1) * 4); }
+  const top = [...groups.values()].sort((p, q) => q[3] - p[3])[0];
+  const bg = [top[0] / top[3], top[1] / top[3], top[2] / top[3]].map(Math.round);
+  let best = 0, fg = null;
+  for (let i = 0; i < d.length; i += 4) {
+    const dist = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
+    if (dist > best) { best = dist; fg = [d[i], d[i + 1], d[i + 2]]; }
+  }
+  if (!fg || best < 90) fg = bg[0] + bg[1] + bg[2] > 380 ? [0, 0, 0] : [255, 255, 255];
+  return { bg, fg };
+}
+async function openTed() {
+  const it = current();
+  if (!it || !it.pdf || ted) return;
+  const order = it.edit.pages;
+  const start = order && order[pvPage - 1] ? order[pvPage - 1].src + 1 : pvPage;
+  ted = { it, doc: null, n: 1, dirty: false, lines: [], busy: true };
+  $('#ted').hidden = false;
+  $('#tedStage').innerHTML = '<div class="hint"><div class="spin"></div>Seite wird geladen …</div>';
+  try {
+    ted.doc = await pdfjsLib.getDocument({ data: await api.readPdf(it.pdf), fontExtraProperties: true }).promise;
+    ted.n = Math.min(Math.max(1, start || 1), ted.doc.numPages);
+    await drawTed();
+  } catch (e) { await closeTed(); toast('Die Seite konnte nicht zum Bearbeiten geöffnet werden.'); }
+}
+async function drawTed() {
+  const t = ted;
+  t.busy = true;
+  const stage = $('#tedStage');
+  const page = await t.doc.getPage(t.n);
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.max(0.3, Math.min((stage.clientWidth - 60) / base.width, 2));
+  const dpr = window.devicePixelRatio || 1;
+  const vp = page.getViewport({ scale: scale * dpr });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+  canvas.style.width = canvas.width / dpr + 'px'; canvas.style.height = canvas.height / dpr + 'px';
+  await page.render({ canvas, canvasContext: canvas.getContext('2d', { willReadFrequently: true }), viewport: vp }).promise;
+  const tc = await page.getTextContent();
+  if (ted !== t) return;
+  Object.assign(t, { vp: page.getViewport({ scale }), scale, dpr, canvas, lines: groupLines(tc, page), busy: false });
+  const wrap = document.createElement('div');
+  wrap.className = 'tedpage';
+  wrap.style.width = canvas.style.width; wrap.style.height = canvas.style.height;
+  const layer = document.createElement('div');
+  layer.className = 'tedlayer'; layer.id = 'tedLayer';
+  wrap.append(canvas, layer);
+  stage.replaceChildren(wrap);
+  stage.scrollTop = 0;
+  layer.onclick = (e) => {
+    if (e.target.closest('.tedin')) return;
+    if (layer.querySelector('.tedin')) { layer.querySelector('.tedin').blur(); return; }
+    const hit = e.target.closest('[data-line],[data-edit]');
+    if (hit && hit.dataset.line) tedInput({ line: t.lines[Number(hit.dataset.line)] });
+    else if (hit) tedInput({ edit: t.it.edit.texts[Number(hit.dataset.edit)] });
+    else {
+      const r = layer.getBoundingClientRect();
+      const sizes = t.lines.map((l) => l.size).sort((p, q) => p - q);
+      const size = sizes.length ? sizes[Math.floor(sizes.length / 2)] : 11;
+      const [x, y] = t.vp.convertToPdfPoint(e.clientX - r.left, e.clientY - r.top + size * 0.3 * t.scale);
+      tedInput({ fresh: { p: t.n - 1, x, y, w: 0, size, text: '', neu: true, bold: false, serif: false } });
+    }
+  };
+  drawTedLayer();
+}
+function drawTedLayer() {
+  const t = ted;
+  const texts = t.it.edit.texts;
+  $('#tedTitle').textContent = `Text ändern · ${t.it.name}`;
+  $('#tedPage').textContent = `Seite ${t.n} von ${t.doc.numPages}`;
+  $('#tedPrev').disabled = t.n <= 1;
+  $('#tedNext').disabled = t.n >= t.doc.numPages;
+  $('#tedReset').hidden = !texts.length;
+  const px = (b) => `left:${b.left.toFixed(1)}px;top:${b.top.toFixed(1)}px;width:${b.width.toFixed(1)}px;height:${b.height.toFixed(1)}px`;
+  const changed = (l) => texts.some((x) => !x.neu && x.p === t.n - 1 && near(x.x, l.x) && near(x.y, l.y));
+  let html = t.lines.map((l, i) => (changed(l) ? '' : `<div class="tl" data-line="${i}" style="${px(tedBox(l))}"></div>`)).join('');
+  texts.forEach((x, i) => {
+    if (x.p !== t.n - 1) return;
+    const b = tedBox(x);
+    const font = `font:${x.bold ? 700 : 400} ${(x.size * t.scale).toFixed(2)}px/${b.height.toFixed(1)}px ${x.serif ? '"Times New Roman",serif' : 'Arial,Helvetica,sans-serif'}`;
+    html += `<div class="tc" data-edit="${i}" style="${px(b)};${x.neu ? '' : `background:rgb(${x.bg.join(',')});`}color:rgb(${x.fg.join(',')});${font}"><span>${esc(x.text)}</span></div>`;
+  });
+  $('#tedLayer').innerHTML = html;
+}
+function tedCommit(target, value) {
+  const t = ted;
+  const texts = t.it.edit.texts;
+  value = value.replace(/\s+$/, '');
+  if (target.line) {
+    const l = target.line;
+    if (value === l.text) return;
+    const { bg, fg } = tedColors(tedBox(l));
+    texts.push({ p: t.n - 1, x: l.x, y: l.y, w: l.w, size: l.size, text: value, orig: l.text, bg, fg, bold: l.bold, serif: l.serif, neu: false });
+  } else if (target.edit) {
+    const x = target.edit;
+    if ((x.neu && !value.trim()) || (!x.neu && value === x.orig)) texts.splice(texts.indexOf(x), 1);
+    else if (value === x.text) return;
+    else x.text = value;
+  } else {
+    if (!value.trim()) return;
+    const f = target.fresh;
+    const [vx, vy] = t.vp.convertToViewportPoint(f.x, f.y);
+    const { bg } = tedColors({ left: vx, top: vy - f.size * t.scale, width: 40, height: f.size * t.scale });
+    texts.push({ ...f, text: value, bg, fg: bg[0] + bg[1] + bg[2] > 380 ? [0, 0, 0] : [255, 255, 255] });
+  }
+  t.dirty = true;
+}
+function tedInput(target) {
+  const t = ted;
+  const layer = $('#tedLayer');
+  const src = target.line || target.edit || target.fresh;
+  const b = tedBox(src);
+  const inp = document.createElement('input');
+  inp.className = 'tedin'; inp.maxLength = 400; inp.spellcheck = false;
+  inp.value = src.text;
+  const fs = Math.max(11, src.size * t.scale);
+  inp.style.cssText = `left:${(b.left - 5).toFixed(1)}px;top:${(b.top - 3).toFixed(1)}px;height:${(b.height + 6).toFixed(1)}px;width:${Math.max(b.width + 40, 220).toFixed(0)}px;font:${src.bold ? 700 : 400} ${fs.toFixed(1)}px ${src.serif ? '"Times New Roman",serif' : 'Arial,Helvetica,sans-serif'}`;
+  let done = false;
+  const finish = (ok) => { if (done) return; done = true; if (ok) tedCommit(target, inp.value); inp.remove(); if (ted === t) drawTedLayer(); };
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true);
+  inp.onclick = (e) => e.stopPropagation();
+  layer.appendChild(inp);
+  inp.focus(); inp.select();
+}
+async function tedTurn(d) {
+  if (!ted || ted.busy) return;
+  const n = ted.n + d;
+  if (n < 1 || n > ted.doc.numPages) return;
+  const open = document.querySelector('.tedin');
+  if (open) open.blur();
+  ted.n = n;
+  await drawTed();
+}
+async function closeTed() {
+  const t = ted;
+  if (!t) return;
+  const open = document.querySelector('.tedin');
+  if (open) open.blur();
+  ted = null;
+  $('#ted').hidden = true;
+  if (t.doc) closeDoc(t.doc);
+  if (t.dirty) {
+    t.it.saved = null;
+    await refreshView(t.it);
+    toast(t.it.edit.texts.length ? 'Text geändert. Das Original bleibt, wie es ist – die Änderung steht nur im PDF.' : 'Alle Textänderungen sind zurückgenommen.');
+  }
+}
+// Knopf «Ändern»: zuerst fragen, wie – empfohlen im Original, für kleine Korrekturen direkt im PDF.
+function openChoice() {
+  const it = current();
+  if (!it || !it.pdf) return;
+  const isPdf = it.kind === 'pdf';
+  $('#choiceOrig').disabled = isPdf;
+  $('#choiceOrigText').textContent = isPdf
+    ? 'Diese Datei ist bereits ein PDF – dazu gibt es hier kein Original zum Ändern.'
+    : 'Öffnet die Datei in ' + ({ excel: 'Excel', word: 'Word', ppt: 'PowerPoint' }[it.kind] || 'ihrem Programm') + '. Nach dem Speichern wird das PDF von selbst neu erstellt. Das Ergebnis ist immer sauber.';
+  $('#choice').hidden = false;
+}
+const closeChoice = () => { $('#choice').hidden = true; };
+async function openOrig() {
+  const it = current();
+  if (!it) return;
+  const err = await api.open(it.path);
+  toast(err ? 'Das Original konnte nicht geöffnet werden.' : 'Das Original ist offen. Dort ändern und speichern – das PDF hier wird danach von selbst neu erstellt.');
+}
+$('#choiceClose').onclick = closeChoice;
+$('#choice').onclick = (e) => { if (e.target === $('#choice')) closeChoice(); };
+$('#choiceOrig').onclick = () => { closeChoice(); openOrig(); };
+$('#choicePdf').onclick = () => { closeChoice(); openTed(); };
+$('#tText').onclick = openChoice;
+window.__choice = openChoice;
+$('#tedClose').onclick = $('#tedDone').onclick = closeTed;
+$('#tedPrev').onclick = () => tedTurn(-1);
+$('#tedNext').onclick = () => tedTurn(1);
+$('#tedReset').onclick = () => { ted.it.edit.texts = []; ted.dirty = true; drawTedLayer(); };
+window.__ted = {
+  open: openTed, close: closeTed, turn: tedTurn,
+  lines: () => (ted ? ted.lines.map((l) => ({ text: l.text, x: Math.round(l.x), y: Math.round(l.y), size: Math.round(l.size * 10) / 10, bold: l.bold })) : null),
+  set: (i, value) => { tedCommit({ line: ted.lines[i] }, value); drawTedLayer(); },
+  add: (x, y, text, size) => { tedCommit({ fresh: { p: ted.n - 1, x, y, w: 0, size: size || 11, text: '', neu: true, bold: false, serif: false } }, text); drawTedLayer(); },
+  texts: () => ted && ted.it.edit.texts,
+};
+
 $('#tPages').onclick = () => openPanel('pages');
 $('#tStamp').onclick = () => openPanel('stamp');
 $('#tPass').onclick = () => openPanel('pass');
@@ -415,7 +814,7 @@ $('#tSmall').onclick = () => {
 // Wer die Datei in Word/Excel korrigiert und speichert, bekommt beim Zurückkehren automatisch das neue PDF.
 async function checkChanged() {
   const list = items.filter((i) => i.mtime && (i.status === 'ready' || i.status === 'saved'));
-  if (!list.length || saving || acting) return;
+  if (!list.length || saving || acting || pick || ted) return;
   const now = await api.mtimes(list.map((i) => i.path));
   let n = 0;
   list.forEach((it, k) => {
@@ -483,13 +882,32 @@ $('#list').ondblclick = (e) => {
 function optChanged() {
   const it = current();
   if (!it || it.kind !== 'excel') return;
-  it.opts = { ...it.opts, activeOnly: $('#optActive').checked, fitWidth: $('#optFit').checked };
+  it.opts = { ...it.opts, fitWidth: $('#optFit').checked };
+  it.textFor = null; it.textMtime = null;
   Object.assign(it, { status: 'queued', pdf: null, view: null, saved: null, saveError: null });
   render(); showPreview(); pump();
 }
-$('#optAll').onchange = optChanged;
-$('#optActive').onchange = optChanged;
 $('#optFit').onchange = optChanged;
+// Tabellenblätter: angehakte Blätter kommen ins PDF; alle angehakt = ganze Datei.
+function setSheets(names) {
+  const it = current();
+  if (!it || it.kind !== 'excel') return;
+  const all = it.sheetNames || [];
+  const pickNames = names && names.length < all.length ? names : null;
+  if (JSON.stringify(pickNames) === JSON.stringify(it.opts.sheetNames)) { render(); return; }
+  it.opts = { ...it.opts, sheetNames: pickNames };
+  Object.assign(it, { status: 'queued', pdf: null, view: null, saved: null, saveError: null });
+  render(); showPreview(); pump();
+}
+$('#sheetList').onchange = () => {
+  const it = current();
+  if (!it) return;
+  const names = [...document.querySelectorAll('#sheetList input')].filter((c) => c.checked).map((c) => it.sheetNames[Number(c.dataset.sheet)]);
+  if (!names.length) { toast('Mindestens ein Tabellenblatt muss angehakt bleiben.'); render(); return; }
+  setSheets(names);
+};
+$('#sheetAll').onclick = () => setSheets(null);
+window.__sheets = (names) => setSheets(names);
 
 function saveSettings() {
   const { __test, __intro, ...keep } = settings;
@@ -509,11 +927,24 @@ window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth -
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0; $('#veil').hidden = true;
-  if (!hasFiles(e)) return;
+  if (!hasFiles(e) || pick || ted) return;
   addPaths([...e.dataTransfer.files].map((f) => api.pathOf(f)).filter(Boolean));
 });
 
 window.addEventListener('keydown', (e) => {
+  if (!$('#choice').hidden) { if (e.key === 'Escape') closeChoice(); return; }
+  if (ted) {
+    if (e.key === 'Escape') closeTed();
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') tedTurn(-1);
+    else if (e.key === 'ArrowRight' || e.key === 'PageDown') tedTurn(1);
+    return;
+  }
+  if (pick) {
+    if (e.key === 'Escape') { if (!$('#zoom').hidden) closeZoom(); else closePick(); }
+    else if (!$('#zoom').hidden && e.key === 'ArrowLeft') zoomPick(pick.zoom - 1);
+    else if (!$('#zoom').hidden && e.key === 'ArrowRight') zoomPick(pick.zoom + 1);
+    return;
+  }
   if (e.key === 'Escape') {
     if (!$('#intro').hidden) $('#introOk').click();
     else if (panel) { panel = null; render(); showPreview(); }

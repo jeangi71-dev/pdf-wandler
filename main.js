@@ -186,8 +186,9 @@ async function convert(file, opts = {}) {
   try { st = await fsp.stat(file); } catch { return { ok: false, error: 'Die Datei wurde nicht gefunden.' }; }
   const excel = kind === 'excel';
   const small = !!opts.small && canShrink(file);
+  const sheetNames = excel && Array.isArray(opts.sheetNames) && opts.sheetNames.length ? opts.sheetNames.map(String) : null;
   const key = crypto.createHash('sha1')
-    .update([file, st.mtimeMs, st.size, excel && opts.activeOnly ? 1 : 0, excel && opts.fitWidth ? 1 : 0, small ? 1 : 0].join('|'))
+    .update([file, st.mtimeMs, st.size, excel && opts.activeOnly ? 1 : 0, excel && opts.fitWidth ? 1 : 0, small ? 1 : 0, JSON.stringify(sheetNames)].join('|'))
     .digest('hex').slice(0, 20);
   const out = path.join(tmpDir, key + '.pdf');
   if (infoCache.has(key) && fs.existsSync(out)) return infoCache.get(key);
@@ -200,9 +201,9 @@ async function convert(file, opts = {}) {
       await fsp.copyFile(file, input);
     }
     if (['excel', 'word', 'ppt'].includes(kind)) {
-      const r = await officeJob({ kind, input, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth, small });
+      const r = await officeJob({ kind, input, output: out, activeOnly: !!opts.activeOnly, fitWidth: !!opts.fitWidth, small, sheetNames });
       if (!r.ok) return { ok: false, error: friendlyError(r.error) };
-      extra = { sheets: r.sheets || 0 };
+      extra = { sheets: r.sheets || 0, sheetNames: r.sheetNames ? [].concat(r.sheetNames).map(String) : [] };
     } else {
       await convertLocal(kind, input, out, key, small);
     }
@@ -248,16 +249,46 @@ function drawStamp(page, font, text) {
   });
 }
 
+// Zeichen, die die eingebauten PDF-Schriften kennen (Westeuropa samt Euro, Gedankenstrich, Anführungszeichen); alles andere wird zu "?".
+const winAnsi = (s) => String(s).replace(/[^\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/g, '?');
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const col = (c, d) => (Array.isArray(c) && c.length === 3 ? rgb(...c.map((v) => Math.min(1, Math.max(0, num(v) / 255)))) : d);
+
+// Textänderungen: alten Text in der Hintergrundfarbe abdecken und den neuen an derselben Stelle schreiben.
+async function drawTexts(src, texts) {
+  const fonts = {};
+  const fontFor = async (t) => {
+    const name = t.serif ? (t.bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman) : (t.bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica);
+    if (!fonts[name]) fonts[name] = await src.embedFont(name);
+    return fonts[name];
+  };
+  const count = src.getPageCount();
+  for (const t of texts) {
+    const p = num(t.p);
+    if (!Number.isInteger(p) || p < 0 || p >= count) continue;
+    const page = src.getPage(p);
+    const size = Math.min(200, Math.max(3, num(t.size) || 11));
+    const x = num(t.x), y = num(t.y);
+    if (!t.neu && num(t.w) > 0) {
+      page.drawRectangle({ x: x - 0.8, y: y - size * 0.24, width: num(t.w) + 1.6, height: size * 1.18, color: col(t.bg, rgb(1, 1, 1)) });
+    }
+    const text = winAnsi(t.text || '').slice(0, 400);
+    if (text.trim()) page.drawText(text, { x, y, size, font: await fontFor(t), color: col(t.fg, rgb(0, 0, 0)) });
+  }
+}
+
 // Liefert das bearbeitete PDF (ohne Passwort, damit die Vorschau es zeigen kann).
 async function applyEdits(basePdf, edit = {}) {
   if (!inTmp(basePdf)) throw new Error('Nicht erlaubt');
   const pages = Array.isArray(edit.pages) && edit.pages.length ? edit.pages : null;
   const stamp = latin1(edit.stamp || '').trim().toUpperCase().slice(0, 40);
-  if (!pages && !stamp) return basePdf;
-  const key = 'b-' + crypto.createHash('sha1').update(basePdf + JSON.stringify([pages, stamp])).digest('hex').slice(0, 20);
+  const texts = Array.isArray(edit.texts) ? edit.texts.filter((t) => t && typeof t === 'object').slice(0, 2000) : [];
+  if (!pages && !stamp && !texts.length) return basePdf;
+  const key = 'b-' + crypto.createHash('sha1').update(basePdf + JSON.stringify([pages, stamp, texts])).digest('hex').slice(0, 20);
   const out = path.join(tmpDir, key + '.pdf');
   if (fs.existsSync(out)) return out;
   const src = await PDFDocument.load(await fsp.readFile(basePdf), { ignoreEncryption: true });
+  if (texts.length) await drawTexts(src, texts);
   const doc = await PDFDocument.create();
   const order = pages || src.getPageIndices().map((i) => ({ src: i, rot: 0 }));
   const copied = await doc.copyPages(src, order.map((p) => p.src));
@@ -287,7 +318,7 @@ async function protect(pdf, password) {
 async function finalPdf(basePdf, edit = {}) {
   return protect(await applyEdits(basePdf, edit), edit.password || '');
 }
-const hasEdits = (e) => !!(e && ((e.pages && e.pages.length) || (e.stamp || '').trim() || e.password));
+const hasEdits = (e) => !!(e && ((e.pages && e.pages.length) || (e.texts && e.texts.length) || (e.stamp || '').trim() || e.password));
 
 // ---------- Speichern ----------
 function uniquePath(target) {
@@ -300,7 +331,7 @@ function uniquePath(target) {
   }
 }
 
-async function save({ items, merge, outDir }) {
+async function save({ items, merge, outDir, pick: chosen }) {
   if (merge) {
     const first = items[0].src;
     const pick = flag('test-merge') ? { filePath: flag('test-merge') } : await dialog.showSaveDialog(win, {
@@ -311,10 +342,28 @@ async function save({ items, merge, outDir }) {
     if (pick.canceled || !pick.filePath) return { canceled: true };
     try {
       const out = await PDFDocument.create();
+      // Mit Seitenauswahl: nur die gewählten Seiten in der gewählten Reihenfolge; je Datei ein Kopiervorgang, damit Schriften nicht mehrfach im PDF landen.
+      const want = Array.isArray(chosen) ? chosen : null;
+      const copies = new Map();
       for (const it of items) {
         const d = await PDFDocument.load(await fsp.readFile(await applyEdits(it.pdf, it.edit)), { ignoreEncryption: true });
-        (await out.copyPages(d, d.getPageIndices())).forEach((p) => out.addPage(p));
+        const count = d.getPageCount();
+        const idx = want
+          ? [...new Set(want.filter((p) => p.id === it.id && Number.isInteger(p.page) && p.page >= 0 && p.page < count).map((p) => p.page))]
+          : d.getPageIndices();
+        if (!idx.length) continue;
+        const cp = await out.copyPages(d, idx);
+        if (want) copies.set(it.id, new Map(idx.map((n, k) => [n, cp[k]])));
+        else cp.forEach((p) => out.addPage(p));
       }
+      if (want) {
+        const used = new Set();
+        for (const p of want) {
+          const pg = copies.get(p.id) && copies.get(p.id).get(p.page);
+          if (pg && !used.has(pg)) { used.add(pg); out.addPage(pg); }
+        }
+      }
+      if (!out.getPageCount()) throw new Error('Es ist keine Seite ausgewählt.');
       const pw = (items.find((it) => it.edit && it.edit.password) || { edit: {} }).edit.password;
       if (pw) out.encrypt({ userPassword: pw, ownerPassword: pw + '-' + crypto.randomBytes(6).toString('hex') });
       await fsp.writeFile(pick.filePath, await out.save());

@@ -57,7 +57,11 @@ function Convert-Excel($job) {
   $wb = $x.Workbooks.Open($job.input, 0, $true, $m, '', $m, $true, $m, $m, $m, $m, $m, $false, $local)
   try {
     $q = 0; if ($job.small) { $q = 1 }
-    $sheets = $wb.Worksheets.Count
+    $all = @()
+    foreach ($s in $wb.Sheets) { if ($s.Visible -eq -1) { $all += [string]$s.Name } }
+    $sheets = $all.Count
+    $want = @()
+    if ($job.sheetNames) { $want = @($job.sheetNames | Where-Object { $all -contains $_ }) }
     if ($job.fitWidth) {
       foreach ($ws in $wb.Worksheets) {
         try { $ws.PageSetup.Zoom = $false; $ws.PageSetup.FitToPagesWide = 1; $ws.PageSetup.FitToPagesTall = $false } catch {}
@@ -65,11 +69,26 @@ function Convert-Excel($job) {
     }
     if ($job.activeOnly) {
       $wb.ActiveSheet.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
+    } elseif ($want.Count -gt 0 -and $want.Count -lt $all.Count) {
+      # Nur die gewaehlten Blaetter: die uebrigen in der (nur lesend geoeffneten) Mappe ausblenden. Bei geschuetzter Mappe stattdessen auswaehlen.
+      $hidden = $false
+      try {
+        foreach ($s in $wb.Sheets) { if ($s.Visible -eq -1 -and $want -notcontains [string]$s.Name) { $s.Visible = 0 } }
+        $hidden = $true
+      } catch {}
+      if ($hidden) {
+        $wb.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
+      } else {
+        $first = $true
+        foreach ($n in $want) { $wb.Sheets.Item($n).Select($first); $first = $false }
+        $x.ActiveWindow.SelectedSheets.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
+      }
+      $sheets = $want.Count
     } else {
       $wb.ExportAsFixedFormat(0, $job.output, $q, $true, $false, $m, $m, $false)
     }
   } finally { try { $wb.Close($false) } catch {} }
-  return @{ sheets = $sheets }
+  return @{ sheets = $sheets; sheetNames = $all }
 }
 
 function Convert-Word($job) {

@@ -29,23 +29,29 @@
   </section>
 
   <aside class="right">
+    <nav class="toolbox" id="toolbox" hidden>
+      <p class="tbtitle">Werkzeuge</p>
+      <div class="actions tools" id="tools">
+        <button type="button" id="tText"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7V5h10v2"/><path d="M10 5v12"/><path d="M8 17h4"/><path d="M17 11v8"/><path d="M15 11h4"/><path d="M15 19h4"/></svg><span>Ändern</span></button>
+        <button type="button" id="tPages"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="11" height="15" rx="2"/><path d="M9 21h8a2 2 0 0 0 2-2V8"/></svg><span>Seiten</span></button>
+        <button type="button" id="tStamp"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13c0-2 1-2.5 1-5a2 2 0 1 1 4 0c0 2.5 1 3 1 5"/><rect x="5" y="13" width="14" height="4" rx="1"/><path d="M5 21h14"/></svg><span>Stempel</span></button>
+        <button type="button" id="tPass"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Passwort</span></button>
+        <button type="button" id="tSmall"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4"/><path d="M20 15h-5v5"/><path d="M9 9L4 4"/><path d="M15 15l5 5"/></svg><span>Verkleinern</span></button>
+      </div>
+      <p class="tbtitle">Weitergeben</p>
+      <div class="actions" id="actions">
+        <button type="button" id="actPrint"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></svg><span>Drucken</span></button>
+        <button type="button" id="actMail"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Per E-Mail</span></button>
+        <button type="button" id="actCopy"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Kopieren</span></button>
+      </div>
+    </nav>
+    <div class="rmain">
     <div class="pvhead">
       <span id="pvlabel">Vorschau</span>
       <span class="nav" id="nav" hidden>
         <button class="icon" id="prev" type="button" aria-label="Vorherige Seite">‹</button>
         <button class="icon" id="next" type="button" aria-label="Nächste Seite">›</button>
       </span>
-    </div>
-    <div class="actions" id="actions" hidden>
-      <button type="button" id="actPrint"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></svg>Drucken</button>
-      <button type="button" id="actMail"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Per E-Mail</button>
-      <button type="button" id="actCopy"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Kopieren</button>
-    </div>
-    <div class="actions tools" id="tools" hidden>
-      <button type="button" id="tPages"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="11" height="15" rx="2"/><path d="M9 21h8a2 2 0 0 0 2-2V8"/></svg><span>Seiten</span></button>
-      <button type="button" id="tStamp"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13c0-2 1-2.5 1-5a2 2 0 1 1 4 0c0 2.5 1 3 1 5"/><rect x="5" y="13" width="14" height="4" rx="1"/><path d="M5 21h14"/></svg><span>Stempel</span></button>
-      <button type="button" id="tPass"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Passwort</span></button>
-      <button type="button" id="tSmall"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4"/><path d="M20 15h-5v5"/><path d="M9 9L4 4"/><path d="M15 15l5 5"/></svg><span>Verkleinern</span></button>
     </div>
     <div class="panel" id="panel" hidden>
       <div class="panelhead"><b id="panelTitle"></b><button class="icon" id="panelClose" type="button" aria-label="Schliessen">✕</button></div>
@@ -54,9 +60,12 @@
     <div class="stage" id="stage"></div>
     <div class="opts" id="opts" hidden>
       <p class="optstitle">Einstellungen für Excel</p>
-      <label><input type="radio" name="sheets" id="optAll" checked> Alle Blätter</label>
-      <label><input type="radio" name="sheets" id="optActive"> Nur aktuelles Blatt</label>
+      <div id="sheetBox" hidden>
+        <div class="sheethead"><span>Diese Tabellenblätter kommen ins PDF</span><button class="link" id="sheetAll" type="button">Alle</button></div>
+        <div class="sheetlist" id="sheetList"></div>
+      </div>
       <label class="gap"><input type="checkbox" id="optFit"> Breite auf eine Seite anpassen</label>
+    </div>
     </div>
   </aside>
 </main>
@@ -85,11 +94,73 @@
       <li><b>Datei hineinziehen</b><span>Excel, Word, PowerPoint, Bilder oder Text mit der Maus ins Fenster ziehen. Auch mehrere auf einmal.</span></li>
       <li><b>Vorschau ansehen</b><span>Rechts siehst du das PDF genau so, wie es wird – mit Kopfbereich und Logo.</span></li>
       <li><b>Roter Knopf</b><span>«In PDF umwandeln» speichert das PDF neben deiner Originaldatei. Das Original bleibt unverändert.</span></li>
-      <li><b>Drucken, senden, kopieren</b><span>Die Knöpfe über der Vorschau drucken das PDF, hängen es an eine E-Mail oder kopieren es zum Einfügen.</span></li>
-      <li><b>Werkzeuge</b><span>Seiten drehen, löschen oder umsortieren · Stempel wie «Bezahlt» · Passwort · für E-Mail verkleinern.</span></li>
+      <li><b>Etwas ändern</b><span>Knopf «Ändern»: Am besten im Original – die Datei öffnet sich in Excel oder Word, nach dem Speichern wird das PDF von selbst neu erstellt. Für kleine Korrekturen geht es auch direkt im PDF: Text anklicken und neu schreiben.</span></li>
+      <li><b>Excel mit mehreren Tabellenblättern</b><span>Unter der Vorschau anhaken, welche Blätter ins PDF kommen – alle oder nur bestimmte.</span></li>
+      <li><b>Werkzeuge und Weitergeben</b><span>Links neben der Vorschau: Seiten drehen, löschen, umsortieren · Stempel wie «Bezahlt» · Passwort · verkleinern · drucken, per E-Mail senden, kopieren.</span></li>
+      <li><b>Mehrere Dateien zu einem PDF</b><span>Unten «Zu einem PDF zusammenfügen» ankreuzen. Vor dem Speichern siehst du alle Seiten, nimmst mit ✕ heraus, was nicht hinein soll, und siehst eine Seite per Doppelklick gross an.</span></li>
       <li><b>Noch schneller</b><span>Im Ordner mit der rechten Maustaste auf eine Datei klicken → «In PDF umwandeln (Nicole wandelt um)». Bei Windows 11 zuerst «Weitere Optionen anzeigen».</span></li>
     </ol>
     <div class="introfoot"><span>Diese Erklärung findest du jederzeit oben rechts unter «Hilfe».</span><button class="go" id="introOk" type="button">Alles klar</button></div>
+  </div>
+</div>
+<div class="pick" id="pick" hidden>
+  <div class="pickcard">
+    <div class="pickhead">
+      <b>Seiten auswählen</b><span class="pickcount" id="pickCount"></span><span class="grow"></span>
+      <span class="note">Doppelklick = gross ansehen · Ziehen = Reihenfolge ändern</span>
+      <button class="icon" id="pickClose" type="button" aria-label="Schliessen">✕</button>
+    </div>
+    <div class="pickbody" id="pickBody"></div>
+    <div class="pickfoot">
+      <button class="link" id="pickAll" type="button">Alle Seiten wieder aufnehmen</button><span class="grow"></span>
+      <button class="plain" id="pickCancel" type="button">Abbrechen</button>
+      <button class="go" id="pickOk" type="button"></button>
+    </div>
+    <div class="zoom" id="zoom" hidden>
+      <div class="zoomhead">
+        <b id="zoomTitle"></b><span class="grow"></span>
+        <button class="icon" id="zoomPrev" type="button" aria-label="Vorherige Seite">‹</button>
+        <button class="icon" id="zoomNext" type="button" aria-label="Nächste Seite">›</button>
+        <button class="plain" id="zoomToggle" type="button"></button>
+        <button class="btn" id="zoomClose" type="button">Zurück zur Übersicht</button>
+      </div>
+      <div class="zoomstage" id="zoomStage"></div>
+    </div>
+  </div>
+</div>
+<div class="intro" id="choice" hidden>
+  <div class="introcard choicecard">
+    <button class="icon introx" id="choiceClose" type="button" aria-label="Schliessen">✕</button>
+    <h1>Wie möchtest du ändern?</h1>
+    <div class="choices">
+      <button class="choice best" id="choiceOrig" type="button">
+        <em class="tag ok">Empfohlen</em>
+        <b>Im Original ändern</b>
+        <span id="choiceOrigText">Öffnet die Datei in Excel oder Word. Nach dem Speichern wird das PDF von selbst neu erstellt. Das Ergebnis ist immer sauber.</span>
+      </button>
+      <button class="choice" id="choicePdf" type="button">
+        <em class="tag warn">Für kleine Korrekturen</em>
+        <b>Direkt im PDF ändern</b>
+        <span>Text anklicken und neu schreiben. Die Schrift ist ähnlich, nicht gleich, und längerer Text bricht nicht neu um. Das Original bleibt unverändert.</span>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="pick" id="ted" hidden>
+  <div class="pickcard">
+    <div class="pickhead">
+      <b id="tedTitle">Text ändern</b><span class="grow"></span>
+      <button class="icon" id="tedPrev" type="button" aria-label="Vorherige Seite">‹</button>
+      <span class="pickcount" id="tedPage"></span>
+      <button class="icon" id="tedNext" type="button" aria-label="Nächste Seite">›</button>
+      <button class="icon" id="tedClose" type="button" aria-label="Schliessen">✕</button>
+    </div>
+    <div class="zoomstage" id="tedStage"></div>
+    <div class="pickfoot">
+      <span class="note">Text anklicken = ändern · leere Stelle anklicken = neuen Text schreiben · Feld leeren = Text entfernen · Enter bestätigt</span><span class="grow"></span>
+      <button class="link" id="tedReset" type="button">Alle Textänderungen zurücknehmen</button>
+      <button class="go" id="tedDone" type="button">Fertig</button>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
